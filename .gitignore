@@ -1,0 +1,25 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Temporary and log files
+*.log
+storage/*.log
+storage/*.db-shm
+storage/*.db-wal
+
+# Scratch scripts
+scratch/
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
