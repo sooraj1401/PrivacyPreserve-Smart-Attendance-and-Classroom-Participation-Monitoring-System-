@@ -1,0 +1,94 @@
+[2026-10-30T11:22:31.432591] [student:1] SUBMIT_QUIZ -> QUIZ:1 (IP: 127.0.0.1) Reason: Student Emma Watson scored 100.0% (3/3)
+[2026-11-02T06:10:50.601068] [admin:1] STUDENT_REMOVED -> STUDENT:2 (IP: 127.0.0.1) Reason: Removed student James Miller (10A-02)
+[2026-11-02T06:10:52.756261] [admin:1] STUDENT_REMOVED -> STUDENT:14 (IP: 127.0.0.1) Reason: Removed student Logan Thompson (10A-06)
+[2026-11-02T06:10:54.784401] [admin:1] STUDENT_REMOVED -> STUDENT:26 (IP: 127.0.0.1) Reason: Removed student Jack King (10A-10)
+[2026-11-02T06:10:57.318612] [admin:1] STUDENT_REMOVED -> STUDENT:32 (IP: 127.0.0.1) Reason: Removed student Shortage Test Student (TEST-SHORTAGE-01)
+[2026-11-02T06:11:07.822926] [admin:1] STUDENT_REMOVED -> STUDENT:21 (IP: 127.0.0.1) Reason: Removed student Abigail Walker (9C-05)
+[2026-11-02T06:11:09.786421] [admin:1] STUDENT_REMOVED -> STUDENT:29 (IP: 127.0.0.1) Reason: Removed student Ella Hill (9B-09)
+[2026-11-02T06:11:11.897147] [admin:1] STUDENT_REMOVED -> STUDENT:9 (IP: 127.0.0.1) Reason: Removed student Isabella Thomas (9C-01)
+[2026-11-02T06:11:14.416673] [admin:1] STUDENT_REMOVED -> STUDENT:17 (IP: 127.0.0.1) Reason: Removed student Harper Clark (9B-05)
+[2026-11-02T06:11:15.288443] [admin:1] STUDENT_REMOVED -> STUDENT:5 (IP: 127.0.0.1) Reason: Removed student Olivia Wilson (9B-01)
+[2026-11-02T06:11:16.050999] [admin:1] STUDENT_REMOVED -> STUDENT:25 (IP: 127.0.0.1) Reason: Removed student Elizabeth Hernandez (9A-09)
+[2026-11-02T06:11:16.711619] [admin:1] STUDENT_REMOVED -> STUDENT:13 (IP: 127.0.0.1) Reason: Removed student Charlotte Martin (9A-05)
+[2026-11-02T06:11:17.348470] [admin:1] STUDENT_REMOVED -> STUDENT:1 (IP: 127.0.0.1) Reason: Removed student Emma Watson (9A-01)
+[2026-11-02T06:11:17.946162] [admin:1] STUDENT_REMOVED -> STUDENT:24 (IP: 127.0.0.1) Reason: Removed student Sebastian Young (12C-08)
+[2026-11-02T06:11:18.537634] [admin:1] STUDENT_REMOVED -> STUDENT:12 (IP: 127.0.0.1) Reason: Removed student Mason Harris (12C-04)
+[2026-11-02T06:11:19.104293] [admin:1] STUDENT_REMOVED -> STUDENT:20 (IP: 127.0.0.1) Reason: Removed student Benjamin Lee (12B-08)
+[2026-11-02T06:11:19.667910] [admin:1] STUDENT_REMOVED -> STUDENT:8 (IP: 127.0.0.1) Reason: Removed student Ethan Anderson (12B-04)
+[2026-11-02T06:11:20.280310] [admin:1] STUDENT_REMOVED -> STUDENT:28 (IP: 127.0.0.1) Reason: Removed student Owen Lopez (12A-12)
+[2026-11-02T06:11:20.819146] [admin:1] STUDENT_REMOVED -> STUDENT:16 (IP: 127.0.0.1) Reason: Removed student Alexander Robinson (12A-08)
+[2026-11-02T06:11:21.365462] [admin:1] STUDENT_REMOVED -> STUDENT:4 (IP: 127.0.0.1) Reason: Removed student Liam Davis (12A-04)
+[2026-11-02T06:11:21.944953] [admin:1] STUDENT_REMOVED -> STUDENT:23 (IP: 127.0.0.1) Reason: Removed student Emily Allen (11C-07)
+[2026-11-02T06:11:22.552318] [admin:1] STUDENT_REMOVED -> STUDENT:11 (IP: 127.0.0.1) Reason: Removed student Mia White (11C-03)
+[2026-11-02T06:11:23.549547] [admin:1] STUDENT_REMOVED -> STUDENT:31 (IP: 127.0.0.1) Reason: Removed student Shortage Test Student (11B-11)
+[2026-11-02T06:11:24.310090] [admin:1] STUDENT_REMOVED -> STUDENT:19 (IP: 127.0.0.1) Reason: Removed student Evelyn Lewis (11B-07)
+[2026-11-02T06:11:25.119478] [admin:1] STUDENT_REMOVED -> STUDENT:7 (IP: 127.0.0.1) Reason: Removed student Ava Martinez (11B-03)
+[2026-11-02T06:11:25.845941] [admin:1] STUDENT_REMOVED -> STUDENT:27 (IP: 127.0.0.1) Reason: Removed student Mila Wright (11A-11)
+[2026-11-02T06:11:27.287108] [admin:1] STUDENT_REMOVED -> STUDENT:15 (IP: 127.0.0.1) Reason: Removed student Amelia Garcia (11A-07)
+[2026-11-02T06:11:28.567335] [admin:1] STUDENT_REMOVED -> STUDENT:3 (IP: 127.0.0.1) Reason: Removed student Sophia Taylor (11A-03)
+[2026-11-02T06:11:29.846195] [admin:1] STUDENT_REMOVED -> STUDENT:22 (IP: 127.0.0.1) Reason: Removed student Henry Hall (10C-06)
+[2026-11-02T06:11:30.702453] [admin:1] STUDENT_REMOVED -> STUDENT:10 (IP: 127.0.0.1) Reason: Removed student Lucas Jackson (10C-02)
+[2026-11-02T06:11:31.569184] [admin:1] STUDENT_REMOVED -> STUDENT:30 (IP: 127.0.0.1) Reason: Removed student William Scott (10B-10)
+[2026-11-02T06:11:32.552964] [admin:1] STUDENT_REMOVED -> STUDENT:18 (IP: 127.0.0.1) Reason: Removed student Elijah Rodriguez (10B-06)
+[2026-11-02T06:11:34.433167] [admin:1] STUDENT_REMOVED -> STUDENT:6 (IP: 127.0.0.1) Reason: Removed student Noah Brown (10B-02)
+[2026-11-02T06:11:40.924979] [admin:1] BIOMETRIC_ENROLLMENT -> STUDENT:1 (IP: 127.0.0.1) Reason: Enrolled sooraj (12A-01) with FAISS vector ID #7
+[2026-11-02T06:21:56.183213] [admin:1] STUDENT_REMOVED -> STUDENT:2 (IP: 127.0.0.1) Reason: Removed student Shortage Test Student (TEST-SHORTAGE-01)
+[2026-11-02T06:34:01.777892] [admin:1] STUDENT_REMOVED -> STUDENT:1 (IP: 127.0.0.1) Reason: Removed student sooraj (12A-01)
+[2026-11-02T06:34:04.635721] [admin:1] STUDENT_REMOVED -> STUDENT:2 (IP: 127.0.0.1) Reason: Removed student Shortage Test Student (TEST-SHORTAGE-01)
+[2026-11-02T06:34:21.504193] [admin:1] BIOMETRIC_ENROLLMENT -> STUDENT:1 (IP: 127.0.0.1) Reason: Enrolled sooraj (10A-01) with FAISS vector ID #0
+[2026-11-02T07:10:58.055904] [teacher:3] TEACHER_REGISTERED -> USER:3 (IP: 127.0.0.1) Reason: Registered teacher Dr. Sunita Rao with 2 assigned classes
+[2026-11-02T07:10:58.348727] [teacher:3] TEACHER_LOGIN -> USER:3 (IP: 127.0.0.1) Reason: Teacher Dr. Sunita Rao logged into Command Center
+[2026-11-02T07:16:25.587703] [teacher:3] TEACHER_REGISTERED -> USER:3 (IP: 127.0.0.1) Reason: Registered teacher rahul with 2 assigned classes
+[2026-11-02T07:16:59.222187] [admin:1] STUDENT_REMOVED -> STUDENT:1 (IP: 127.0.0.1) Reason: Removed student sooraj (10A-01)
+[2026-11-02T07:17:15.408674] [admin:1] BIOMETRIC_ENROLLMENT -> STUDENT:3 (IP: 127.0.0.1) Reason: Enrolled sooraj (11A-01) with FAISS vector ID #1
+[2026-11-02T07:18:06.582908] [teacher:4] TEACHER_REGISTERED -> USER:4 (IP: 127.0.0.1) Reason: Registered teacher sharma with 2 assigned classes
+[2026-11-02T07:33:29.849585] [admin:1] REGISTER_TEACHER -> USER:5 (IP: 127.0.0.1) Reason: Administrator registered teacher Dr. Shweta Menon (ADMIN-FLOW-TCH) with 2 classes
+[2026-11-02T07:33:49.123359] [admin:1] REGISTER_TEACHER -> USER:5 (IP: 127.0.0.1) Reason: Administrator registered teacher Dr. Shweta Menon (ADMIN-FLOW-TCH) with 2 classes
+[2026-11-02T07:33:49.372969] [teacher:5] TEACHER_LOGIN -> USER:5 (IP: 127.0.0.1) Reason: Teacher Dr. Shweta Menon logged into Command Center
+[2026-11-02T07:33:49.387772] [admin:1] DELETE_TEACHER -> USER:5 (IP: 127.0.0.1) Reason: Administrator removed teacher account 'Dr. Shweta Menon'
+[2026-11-02T07:45:47.652800] [admin:1] REGISTER_TEACHER -> USER:5 (IP: 127.0.0.1) Reason: Administrator registered teacher Dr. Shweta Menon (ADMIN-FLOW-TCH) with 2 classes
+[2026-11-02T07:45:47.907636] [teacher:5] TEACHER_LOGIN -> USER:5 (IP: 127.0.0.1) Reason: Teacher Dr. Shweta Menon logged into Command Center
+[2026-11-02T07:45:47.925538] [admin:1] DELETE_TEACHER -> USER:5 (IP: 127.0.0.1) Reason: Administrator removed teacher account 'Dr. Shweta Menon'
+[2026-11-02T07:52:31.942463] [admin:1] REGISTER_TEACHER -> USER:5 (IP: 127.0.0.1) Reason: Administrator registered teacher Dr. Shweta Menon (ADMIN-FLOW-TCH) with 2 classes
+[2026-11-02T07:52:32.198576] [teacher:5] TEACHER_LOGIN -> USER:5 (IP: 127.0.0.1) Reason: Teacher Dr. Shweta Menon logged into Command Center
+[2026-11-02T07:52:32.224264] [admin:1] DELETE_TEACHER -> USER:5 (IP: 127.0.0.1) Reason: Administrator removed teacher account 'Dr. Shweta Menon'
+[2026-11-02T07:59:42.878512] [admin:1] REGISTER_TEACHER -> USER:5 (IP: 127.0.0.1) Reason: Administrator registered teacher Dr. Shweta Menon (ADMIN-FLOW-TCH) with 2 classes
+[2026-11-02T07:59:43.133202] [teacher:5] TEACHER_LOGIN -> USER:5 (IP: 127.0.0.1) Reason: Teacher Dr. Shweta Menon logged into Command Center
+[2026-11-02T07:59:43.159471] [admin:1] DELETE_TEACHER -> USER:5 (IP: 127.0.0.1) Reason: Administrator removed teacher account 'Dr. Shweta Menon'
+[2026-11-02T08:02:11.569697] [teacher:3] TEACHER_LOGIN -> USER:3 (IP: 127.0.0.1) Reason: Teacher rahul logged into Command Center
+[2026-11-02T08:53:38.271693] [admin:1] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for admin as admin
+[2026-11-02T08:53:38.504135] [teacher:2] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for teacher as teacher
+[2026-11-02T08:53:49.895288] [admin:1] CREDENTIAL_UPDATE -> USER_SECURITY (IP: 127.0.0.1) Reason: User admin updated login credentials
+[2026-11-02T08:53:50.575747] [admin:1] CREDENTIAL_UPDATE -> USER_SECURITY (IP: 127.0.0.1) Reason: User admin updated login credentials
+[2026-11-02T08:59:21.334541] [admin:1] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for admin as admin
+[2026-11-02T08:59:21.566816] [teacher:2] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for teacher as teacher
+[2026-11-02T08:59:22.042921] [teacher:2] CREDENTIAL_UPDATE -> USER_SECURITY (IP: 127.0.0.1) Reason: User teacher updated login credentials
+[2026-11-02T08:59:22.264695] [teacher:2] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for teacher as teacher
+[2026-11-02T08:59:22.733519] [teacher:2] CREDENTIAL_UPDATE -> USER_SECURITY (IP: 127.0.0.1) Reason: User teacher updated login credentials
+[2026-11-02T09:01:52.293016] [admin:1] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for admin as admin
+[2026-11-02T09:07:10.967121] [admin:1] REGISTER_TEACHER -> USER:5 (IP: 127.0.0.1) Reason: Administrator registered teacher Dr. Shweta Menon (ADMIN-FLOW-TCH) with 2 classes
+[2026-11-02T09:07:11.198503] [teacher:5] TEACHER_LOGIN -> USER:5 (IP: 127.0.0.1) Reason: Teacher Dr. Shweta Menon logged into Command Center
+[2026-11-02T09:07:11.215811] [admin:1] DELETE_TEACHER -> USER:5 (IP: 127.0.0.1) Reason: Administrator removed teacher account 'Dr. Shweta Menon'
+[2026-11-02T09:13:51.073156] [admin:1] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for admin as admin
+[2026-11-02T09:13:51.307207] [teacher:2] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for teacher as teacher
+[2026-11-02T09:16:54.143154] [admin:1] USER_LOGOUT -> AUTH_SYSTEM (IP: 127.0.0.1) Reason: User admin logged out
+[2026-11-02T09:17:22.561740] [admin:1] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for admin as admin
+[2026-11-02T09:24:08.018522] [admin:1] USER_LOGOUT -> AUTH_SYSTEM (IP: 127.0.0.1) Reason: User admin logged out
+[2026-11-02T09:24:52.344187] [teacher:2] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for teacher as teacher
+[2026-11-02T09:25:42.952301] [teacher:2] USER_LOGOUT -> AUTH_SYSTEM (IP: 127.0.0.1) Reason: User teacher logged out
+[2026-11-02T10:24:27.705628] [admin:1] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for admin as admin
+[2026-11-02T10:24:56.964763] [admin:1] USER_LOGOUT -> AUTH_SYSTEM (IP: 127.0.0.1) Reason: User admin logged out
+[2026-11-02T10:25:07.717531] [teacher:2] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for teacher as teacher
+[2026-11-02T10:25:14.693689] [teacher:2] USER_LOGOUT -> AUTH_SYSTEM (IP: 127.0.0.1) Reason: User teacher logged out
+[2026-11-02T10:36:02.843101] [admin:1] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for admin as admin
+[2026-11-02T10:36:12.329512] [admin:1] STUDENT_REMOVED -> STUDENT:3 (IP: 127.0.0.1) Reason: Removed student sooraj (11A-01)
+[2026-11-02T10:36:14.713769] [admin:1] STUDENT_REMOVED -> STUDENT:4 (IP: 127.0.0.1) Reason: Removed student Shortage Test Student (TEST-SHORTAGE-01)
+[2026-11-02T10:36:24.766375] [admin:1] BIOMETRIC_ENROLLMENT -> STUDENT:1 (IP: 127.0.0.1) Reason: Enrolled Sooraj (10A-01) with FAISS vector ID #2
+[2026-11-02T10:36:33.841726] [admin:1] USER_LOGOUT -> AUTH_SYSTEM (IP: 127.0.0.1) Reason: User admin logged out
+[2026-11-02T10:36:56.844571] [teacher:2] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for teacher as teacher
+[2026-11-02T10:37:23.372352] [teacher:2] USER_LOGOUT -> AUTH_SYSTEM (IP: 127.0.0.1) Reason: User teacher logged out
+[2026-11-02T10:57:34.156112] [admin:1] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for admin as admin
+[2026-11-02T10:58:05.695700] [admin:1] BIOMETRIC_ENROLLMENT -> STUDENT:3 (IP: 127.0.0.1) Reason: Enrolled akhil (12A-01) with FAISS vector ID #3
+[2026-11-02T10:58:21.412428] [admin:1] USER_LOGOUT -> AUTH_SYSTEM (IP: 127.0.0.1) Reason: User admin logged out
+[2026-11-02T10:58:41.620257] [teacher:2] UNIFIED_LOGIN -> PORTAL_ACCESS (IP: 127.0.0.1) Reason: Role-based login for teacher as teacher
+[2026-11-02T10:59:15.566565] [teacher:2] USER_LOGOUT -> AUTH_SYSTEM (IP: 127.0.0.1) Reason: User teacher logged out
