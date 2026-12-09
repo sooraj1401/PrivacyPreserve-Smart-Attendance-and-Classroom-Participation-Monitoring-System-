@@ -11,7 +11,7 @@ from sqlalchemy import func, or_
 
 from app.database.models import (
     User, Student, ClassSession, AttendanceRecord,
-    AttentionAlert, TeacherClassAssignment, DailyAttendance
+    AttentionAlert, ObjectDetectionAlert, TeacherClassAssignment, DailyAttendance, TeacherAttendance
 )
 
 
@@ -372,4 +372,220 @@ def get_session_attendance_summary(db: Session, session_id: int) -> Dict[str, An
         "absent": absent,
         "records": students_list
     }
+
+
+VALID_TEACHER_ATTENDANCE_STATUSES = {"PRESENT", "ABSENT", "ON_LEAVE"}
+
+
+def normalize_attendance_date(attendance_date: Optional[str] = None) -> str:
+    """Validate and return YYYY-MM-DD date string, defaulting to local today."""
+    if not attendance_date or not attendance_date.strip():
+        return datetime.now().strftime("%Y-%m-%d")
+    clean = attendance_date.strip()
+    datetime.strptime(clean, "%Y-%m-%d")
+    return clean
+
+
+def serialize_teacher_attendance(record: Optional[TeacherAttendance], date_str: str) -> Dict[str, Any]:
+    """Serialize a TeacherAttendance row or a NOT_MARKED placeholder."""
+    if not record:
+        return {
+            "record_id": None,
+            "attendance_date": date_str,
+            "status": "NOT_MARKED",
+            "check_in_time": None,
+            "reason": None,
+            "updated_at": None
+        }
+    return {
+        "record_id": record.record_id,
+        "attendance_date": record.attendance_date,
+        "status": record.status,
+        "check_in_time": record.check_in_time.strftime("%I:%M %p") if record.check_in_time else None,
+        "reason": record.reason,
+        "updated_at": record.updated_at.isoformat() if record.updated_at else None
+    }
+
+
+def upsert_teacher_attendance(
+    db: Session,
+    teacher_id: int,
+    status_value: str,
+    attendance_date: Optional[str] = None,
+    marked_by: Optional[int] = None,
+    reason: Optional[str] = None
+) -> TeacherAttendance:
+    """Create or update a teacher's daily attendance status."""
+    clean_status = status_value.strip().upper()
+    if clean_status not in VALID_TEACHER_ATTENDANCE_STATUSES:
+        raise ValueError(f"Invalid status '{status_value}'. Must be one of {sorted(VALID_TEACHER_ATTENDANCE_STATUSES)}.")
+
+    date_str = normalize_attendance_date(attendance_date)
+    clean_reason = reason.strip() if reason and reason.strip() else None
+    now = datetime.now()
+
+    record = db.query(TeacherAttendance).filter(
+        TeacherAttendance.teacher_id == teacher_id,
+        TeacherAttendance.attendance_date == date_str
+    ).first()
+
+    check_in_dt = now if clean_status == "PRESENT" else None
+
+    if not record:
+        record = TeacherAttendance(
+            teacher_id=teacher_id,
+            attendance_date=date_str,
+            status=clean_status,
+            check_in_time=check_in_dt,
+            marked_by=marked_by,
+            reason=clean_reason,
+            updated_at=now
+        )
+        db.add(record)
+    else:
+        record.status = clean_status
+        record.check_in_time = (record.check_in_time or now) if clean_status == "PRESENT" else None
+        record.marked_by = marked_by
+        record.reason = clean_reason
+        record.updated_at = now
+
+    db.commit()
+    db.refresh(record)
+    return record
+
+
+def get_teacher_attendance_history(db: Session, teacher_id: int, limit: int = 7) -> List[Dict[str, Any]]:
+    """Return recent daily attendance records for a teacher."""
+    rows = (
+        db.query(TeacherAttendance)
+        .filter(TeacherAttendance.teacher_id == teacher_id)
+        .order_by(TeacherAttendance.attendance_date.desc())
+        .limit(limit)
+        .all()
+    )
+    return [serialize_teacher_attendance(r, r.attendance_date) for r in rows]
+
+
+def get_all_teachers_attendance(db: Session, attendance_date: Optional[str] = None) -> Dict[str, Any]:
+    """Return daily attendance overview across all registered teachers for a given date."""
+    date_str = normalize_attendance_date(attendance_date)
+    teachers = db.query(User).filter(User.role == "teacher").order_by(User.full_name.asc()).all()
+    records = db.query(TeacherAttendance).filter(TeacherAttendance.attendance_date == date_str).all()
+    by_teacher = {r.teacher_id: r for r in records}
+
+    counts = {"total": len(teachers), "present": 0, "absent": 0, "on_leave": 0, "not_marked": 0}
+    items = []
+    for t in teachers:
+        rec = by_teacher.get(t.user_id)
+        serialized = serialize_teacher_attendance(rec, date_str)
+        st = serialized["status"]
+        if st == "PRESENT":
+            counts["present"] += 1
+        elif st == "ABSENT":
+            counts["absent"] += 1
+        elif st == "ON_LEAVE":
+            counts["on_leave"] += 1
+        else:
+            counts["not_marked"] += 1
+
+        assignments_count = db.query(TeacherClassAssignment).filter(
+            TeacherClassAssignment.teacher_id == t.user_id
+        ).count()
+        items.append({
+            "user_id": t.user_id,
+            "username": t.username,
+            "full_name": t.full_name,
+            "identifier": t.identifier or t.username,
+            "classes_count": assignments_count,
+            **serialized
+        })
+
+    return {
+        "attendance_date": date_str,
+        "summary": counts,
+        "teachers": items
+    }
+
+
+def log_object_detection_alert(
+    db: Session,
+    session_id: int,
+    object_label: str,
+    confidence: float,
+    quadrant_id: Optional[str] = None,
+    seat_zone: str = "Classroom",
+    grid_cell_id: Optional[int] = None,
+    bbox: Optional[List[float]] = None,
+) -> ObjectDetectionAlert:
+    """Persist metadata for a detected mobile phone / predefined object (zero image stored)."""
+    alert = ObjectDetectionAlert(
+        session_id=session_id,
+        object_label=object_label,
+        confidence=float(confidence),
+        quadrant_id=quadrant_id,
+        seat_zone=seat_zone,
+        grid_cell_id=grid_cell_id,
+        bbox_json=json.dumps([round(float(v), 1) for v in bbox]) if bbox else None,
+        detected_at=datetime.utcnow(),
+        teacher_acknowledged=False,
+    )
+    db.add(alert)
+    db.commit()
+    db.refresh(alert)
+    return alert
+
+
+def get_object_detection_alerts(
+    db: Session,
+    session_id: Optional[int] = None,
+    limit: int = 50,
+    unacknowledged_only: bool = False,
+) -> List[Dict[str, Any]]:
+    """Retrieve mobile phone / object detection records joined with class session context."""
+    query = (
+        db.query(ObjectDetectionAlert, ClassSession)
+        .join(ClassSession, ObjectDetectionAlert.session_id == ClassSession.session_id)
+    )
+    if session_id is not None:
+        query = query.filter(ObjectDetectionAlert.session_id == session_id)
+    if unacknowledged_only:
+        query = query.filter(ObjectDetectionAlert.teacher_acknowledged == False)
+
+    rows = query.order_by(ObjectDetectionAlert.detected_at.desc()).limit(limit).all()
+    results = []
+    for alert, sess in rows:
+        bbox = []
+        if alert.bbox_json:
+            try:
+                bbox = json.loads(alert.bbox_json)
+            except Exception:
+                bbox = []
+        results.append({
+            "detection_id": alert.detection_id,
+            "session_id": alert.session_id,
+            "student_class": sess.student_class,
+            "section": sess.section,
+            "subject_name": sess.subject_name,
+            "object_label": alert.object_label,
+            "confidence": round(float(alert.confidence), 3),
+            "quadrant_id": alert.quadrant_id,
+            "seat_zone": alert.seat_zone,
+            "grid_cell_id": alert.grid_cell_id,
+            "bbox": bbox,
+            "detected_at": alert.detected_at.isoformat() if alert.detected_at else None,
+            "timestamp": alert.detected_at.strftime("%H:%M:%S") if alert.detected_at else "",
+            "teacher_acknowledged": alert.teacher_acknowledged,
+        })
+    return results
+
+
+def acknowledge_object_alert(db: Session, detection_id: int) -> Optional[ObjectDetectionAlert]:
+    """Mark a mobile phone detection alert as acknowledged."""
+    alert = db.query(ObjectDetectionAlert).filter(ObjectDetectionAlert.detection_id == detection_id).first()
+    if not alert:
+        return None
+    alert.teacher_acknowledged = True
+    db.commit()
+    db.refresh(alert)
+    return alert
 

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Smart Classroom Monitoring & Attendance System</title>
-<link rel="stylesheet" href="/static/style.css?v=4.2">
+<link rel="stylesheet" href="/static/style.css?v=4.7">
 <script>
 (function() {
   try {
@@ -228,6 +228,7 @@ Open Student Portal &amp; Camera
 <div style="display: flex; align-items: center; gap: 0.6rem; margin-top: 0.2rem;">
 <span class="badge badge-success" id="monitor-live-badge">● 5s SNAPSHOT CYCLE (RAM Purged)</span>
 <span class="badge badge-primary" id="monitor-countdown-badge">Next Photo: <strong id="monitor-countdown-sec">5s</strong></span>
+<span class="badge badge-muted" id="monitor-object-detector-badge">Phone AI: Standby</span>
 <span class="badge badge-muted" id="monitor-session-id">Session #1</span>
 </div>
 </div>
@@ -258,6 +259,12 @@ Open Student Portal &amp; Camera
 <span class="stat-pill-label">Provisional:</span>
 <span class="stat-pill-val" id="monitor-provisional-count">0</span>
 </div>
+
+<div class="stat-pill stat-pill-red" title="Visible mobile phones detected in classroom">
+<span class="stat-pill-dot dot-red"></span>
+<span class="stat-pill-label">Phones:</span>
+<span class="stat-pill-val" id="monitor-phone-count">0</span>
+</div>
 </div>
 
 <!-- Actions Toolbar -->
@@ -270,6 +277,10 @@ Open Student Portal &amp; Camera
 <button class="btn btn-secondary btn-sm" onclick="toggleCameraSource()" id="btn-camera-toggle" title="Switch between webcam and simulation">
 <svg viewBox="0 0 24 24" style="width: 14px; height: 14px;"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
 <span id="label-camera-source">Webcam</span>
+</button>
+
+<button class="btn btn-warning btn-sm" onclick="simulatePhoneDetection()" title="Simulate a mobile phone detection event for offline testing">
+<span>Test Phone Alert</span>
 </button>
 
 <button class="btn btn-success btn-sm" onclick="verifyProvisionalAttendance()" title="Confirm provisional students to verified present">
@@ -469,6 +480,22 @@ Verify All
 </div>
 </div>
 
+<!-- Mobile Phone Object Detection Feed -->
+<div class="card">
+<div class="card-header" style="display: flex; justify-content: space-between; align-items: center; padding: 0.8rem 1.2rem;">
+<h4 style="font-size: 0.95rem; font-weight: 700; display: flex; align-items: center; gap: 0.45rem; color: #d97706;">
+<svg viewBox="0 0 24 24" style="width: 16px; height: 16px; stroke: currentColor;"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
+<span>Mobile Phone Detections</span>
+</h4>
+<span class="badge badge-warning" id="sidebar-phone-badge">0 Detected</span>
+</div>
+<div id="object-alerts-feed" style="max-height: 260px; overflow-y: auto; padding: 0.9rem; display: flex; flex-direction: column; gap: 0.65rem;">
+<div style="text-align: center; color: var(--text-muted); font-size: 0.82rem; padding: 1.5rem 0.5rem;">
+No mobile phones detected in classroom zones.
+</div>
+</div>
+</div>
+
 </div>
 
 </div>
@@ -487,8 +514,8 @@ Verify All
 <h2>Administrator Console</h2>
 </div>
 
-<!-- 2 Large Landing Boxes Grid -->
-<div class="admin-landing-boxes-grid" style="max-width: 980px; margin: 0 auto 2.5rem auto;">
+<!-- Main Landing Boxes Grid -->
+<div class="admin-landing-boxes-grid" style="max-width: 1120px; margin: 0 auto 2.5rem auto;">
 
 <!-- Box 1: Students Hub -->
 <div class="admin-hub-card" id="hub-card-students" onclick="openAdminPage('students')">
@@ -516,6 +543,21 @@ Verify All
 <h3 class="hub-card-title">Teacher Management &amp; Registration</h3>
 <div class="hub-card-action">
 <span>Register &amp; Manage Teachers</span>
+<svg viewBox="0 0 24 24" style="width: 16px; height: 16px;"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+</div>
+</div>
+
+<!-- Box 3: Timetable & Substitution Hub -->
+<div class="admin-hub-card" id="hub-card-substitution" onclick="openAdminPage('substitution')">
+<div class="hub-card-top">
+<div class="hub-card-icon icon-substitution">
+<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"></path></svg>
+</div>
+<span class="hub-card-badge" id="hub-badge-substitution">0 Slots</span>
+</div>
+<h3 class="hub-card-title">Timetable &amp; Teacher Substitution</h3>
+<div class="hub-card-action">
+<span>Manage Timetable &amp; Substitutes</span>
 <svg viewBox="0 0 24 24" style="width: 16px; height: 16px;"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
 </div>
 </div>
@@ -981,6 +1023,392 @@ Loading registered teachers...
 
 </div>
 
+<!-- Daily Teacher Attendance & Leave Tracker Card -->
+<div class="card" style="margin-top: 1.5rem;">
+<div class="card-header" style="flex-wrap: wrap; gap: 0.7rem;">
+<h3>
+<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+<span>Daily Teacher Attendance &amp; Leave Status</span>
+</h3>
+<div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+<span class="badge badge-success" id="admin-tatt-present">0 Present</span>
+<span class="badge badge-warning" id="admin-tatt-leave">0 On Leave</span>
+<span class="badge badge-danger" id="admin-tatt-absent">0 Absent</span>
+<span class="badge badge-muted" id="admin-tatt-unmarked">0 Not Marked</span>
+</div>
+</div>
+<div class="card-body">
+<div class="directory-toolbar" style="margin-bottom: 1rem;">
+<div class="form-group" style="margin-bottom: 0; display: flex; align-items: center; gap: 0.5rem;">
+<label class="form-label" for="admin-tatt-date" style="margin-bottom: 0;">Date:</label>
+<input type="date" id="admin-tatt-date" class="form-input" style="width: auto;" onchange="loadAdminTeacherAttendance()">
+</div>
+<div class="form-group" style="margin-bottom: 0; flex: 1; min-width: 200px;">
+<input type="text" id="admin-tatt-reason" class="form-input" placeholder="Optional note/reason applied when marking status...">
+</div>
+<button class="btn btn-secondary btn-sm" onclick="loadAdminTeacherAttendance()" style="align-items: center; gap: 0.35rem;">
+<svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+<span>Refresh</span>
+</button>
+</div>
+<div class="table-container">
+<table class="clean-table">
+<thead>
+<tr>
+<th>Teacher ID</th>
+<th>Full Name</th>
+<th>Status</th>
+<th>Check-in</th>
+<th>Note / Reason</th>
+<th style="text-align: right;">Mark Attendance</th>
+</tr>
+</thead>
+<tbody id="admin-teacher-attendance-body">
+<tr>
+<td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+Loading daily teacher attendance...
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+
+</div>
+
+<!-- VIEW 4: TIMETABLE & INTELLIGENT TEACHER SUBSTITUTION (SEPARATE PAGE) -->
+<div id="admin-section-substitution" style="display: none;">
+
+<!-- Breadcrumb & Back Button Toolbar -->
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.4rem; flex-wrap: wrap; gap: 0.8rem;">
+<button class="btn btn-secondary btn-sm" onclick="backToAdminLanding()" style="display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.95rem; font-weight: 600;">
+<svg viewBox="0 0 24 24" style="width: 14px; height: 14px;"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+<span>Back to Administrator Hub</span>
+</button>
+<div style="font-size: 1.05rem; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 0.5rem;">
+<svg viewBox="0 0 24 24" style="width: 20px; height: 20px; stroke: #d97706;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+<span>Timetable &amp; Intelligent Teacher Substitution</span>
+</div>
+</div>
+
+<!-- Quick Substitution Stats -->
+<div class="stats-row">
+<div class="stat-card">
+<div class="stat-icon stat-blue">
+<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+</div>
+<div class="stat-info">
+<span class="stat-label">Timetable Slots</span>
+<span class="stat-value stat-value-blue" id="sub-stat-slots">0</span>
+</div>
+</div>
+<div class="stat-card">
+<div class="stat-icon stat-rose">
+<svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="18" y1="8" x2="23" y2="13"></line><line x1="23" y1="8" x2="18" y2="13"></line></svg>
+</div>
+<div class="stat-info">
+<span class="stat-label">Absent / On Leave</span>
+<span class="stat-value stat-value-rose" id="sub-stat-absent">0</span>
+</div>
+</div>
+<div class="stat-card">
+<div class="stat-icon stat-amber">
+<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+</div>
+<div class="stat-info">
+<span class="stat-label">Uncovered Periods</span>
+<span class="stat-value" id="sub-stat-uncovered">0</span>
+</div>
+</div>
+<div class="stat-card">
+<div class="stat-icon stat-green">
+<svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+</div>
+<div class="stat-info">
+<span class="stat-label">Substitutes Assigned</span>
+<span class="stat-value stat-value-green" id="sub-stat-covered">0</span>
+</div>
+</div>
+</div>
+
+<!-- Intelligent Substitution Queue Card -->
+<div class="card" style="margin-bottom: 1.5rem;">
+<div class="card-header" style="flex-wrap: wrap; gap: 0.7rem;">
+<h3>
+<svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><polyline points="16 11 18 13 22 9"></polyline></svg>
+<span>Intelligent Substitution Suggestions</span>
+</h3>
+<div style="display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;">
+<span class="badge badge-primary" id="sub-day-badge">Weekday</span>
+<button class="btn btn-primary btn-sm" onclick="autoAssignAllSubstitutes()">
+<span>&#9889; Auto-Assign Best Substitutes</span>
+</button>
+</div>
+</div>
+<div class="card-body">
+<div class="directory-toolbar" style="margin-bottom: 1rem;">
+<div class="form-group" style="margin-bottom: 0; display: flex; align-items: center; gap: 0.5rem;">
+<label class="form-label" for="sub-date-input" style="margin-bottom: 0;">Date:</label>
+<input type="date" id="sub-date-input" class="form-input" style="width: auto;" onchange="loadSubstitutionDashboard()">
+</div>
+<div class="form-group" style="margin-bottom: 0; display: flex; align-items: center; gap: 0.5rem;">
+<label class="form-label" for="sub-day-override" style="margin-bottom: 0;">Timetable Day:</label>
+<select id="sub-day-override" class="form-select" style="width: auto;" onchange="loadSubstitutionDashboard()">
+<option value="">Auto (from Date)</option>
+<option value="Monday">Monday</option>
+<option value="Tuesday">Tuesday</option>
+<option value="Wednesday">Wednesday</option>
+<option value="Thursday">Thursday</option>
+<option value="Friday">Friday</option>
+<option value="Saturday">Saturday</option>
+</select>
+</div>
+<button class="btn btn-secondary btn-sm" onclick="openAdminPage('teachers')">
+<span>Mark Teacher Absent &rarr;</span>
+</button>
+<button class="btn btn-secondary btn-sm" onclick="loadSubstitutionDashboard()">
+<span>Refresh</span>
+</button>
+</div>
+
+<div id="sub-feedback-box" class="alert-box" style="display: none; margin-bottom: 1rem;"></div>
+
+<div class="table-container">
+<table class="clean-table">
+<thead>
+<tr>
+<th>Period &amp; Time</th>
+<th>Class &amp; Subject</th>
+<th>Absent Teacher</th>
+<th>Suggested Conflict-Free Substitutes</th>
+<th style="text-align: right;">Action</th>
+</tr>
+</thead>
+<tbody id="sub-needs-table-body">
+<tr>
+<td colspan="5" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+Loading substitution queue...
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+
+<!-- Confirmed Daily Substitution Schedule -->
+<div class="card" style="margin-bottom: 1.5rem;">
+<div class="card-header">
+<h3>
+<svg viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+<span>Daily Substitution Schedule</span>
+</h3>
+<span class="badge badge-success" id="sub-schedule-count-badge">0 Assigned</span>
+</div>
+<div class="card-body">
+<div class="table-container">
+<table class="clean-table">
+<thead>
+<tr>
+<th>Period</th>
+<th>Class</th>
+<th>Subject</th>
+<th>Regular Teacher</th>
+<th>Assigned Substitute</th>
+<th>Match Basis</th>
+<th style="text-align: right;">Action</th>
+</tr>
+</thead>
+<tbody id="sub-schedule-table-body">
+<tr>
+<td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+No substitutions assigned for selected date.
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+
+<!-- Timetable Builder + Directory Grid -->
+<div class="grid-layout-admin">
+
+<!-- Left: Add Timetable Slot & Subject Skills -->
+<div style="display: flex; flex-direction: column; gap: 1.4rem;">
+<div class="card">
+<div class="card-header">
+<h3>
+<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+<span>Add Timetable Slot</span>
+</h3>
+<span class="badge badge-muted">Conflict Checked</span>
+</div>
+<div class="card-body">
+<form id="form-add-timetable-slot" onsubmit="handleCreateTimetableSlot(event)">
+<div class="form-grid-2">
+<div class="form-group">
+<label class="form-label" for="tt-day">Day of Week *</label>
+<select id="tt-day" class="form-select" required>
+<option value="Monday">Monday</option>
+<option value="Tuesday">Tuesday</option>
+<option value="Wednesday">Wednesday</option>
+<option value="Thursday">Thursday</option>
+<option value="Friday">Friday</option>
+<option value="Saturday">Saturday</option>
+</select>
+</div>
+<div class="form-group">
+<label class="form-label" for="tt-period">Period *</label>
+<select id="tt-period" class="form-select" required>
+<option value="Period 1">Period 1 (08:30 - 09:15)</option>
+<option value="Period 2">Period 2 (09:15 - 10:00)</option>
+<option value="Period 3">Period 3 (10:15 - 11:00)</option>
+<option value="Period 4">Period 4 (11:00 - 11:45)</option>
+<option value="Period 5">Period 5 (12:30 - 13:15)</option>
+<option value="Period 6">Period 6 (13:15 - 14:00)</option>
+<option value="Period 7">Period 7 (14:00 - 14:45)</option>
+<option value="Period 8">Period 8 (14:45 - 15:30)</option>
+</select>
+</div>
+</div>
+<div class="form-grid-2">
+<div class="form-group">
+<label class="form-label" for="tt-class">Class *</label>
+<select id="tt-class" class="form-select" required>
+<option value="1">Class 1</option>
+<option value="2">Class 2</option>
+<option value="3">Class 3</option>
+<option value="4">Class 4</option>
+<option value="5">Class 5</option>
+<option value="6">Class 6</option>
+<option value="7">Class 7</option>
+<option value="8">Class 8</option>
+<option value="9">Class 9</option>
+<option value="10" selected>Class 10</option>
+<option value="11">Class 11</option>
+<option value="12">Class 12</option>
+</select>
+</div>
+<div class="form-group">
+<label class="form-label" for="tt-section">Section *</label>
+<select id="tt-section" class="form-select" required>
+<option value="A" selected>Section A</option>
+<option value="B">Section B</option>
+<option value="C">Section C</option>
+</select>
+</div>
+</div>
+<div class="form-grid-2">
+<div class="form-group">
+<label class="form-label" for="tt-subject">Subject *</label>
+<input type="text" id="tt-subject" class="form-input" placeholder="e.g. Mathematics" required>
+</div>
+<div class="form-group">
+<label class="form-label" for="tt-room">Room (Optional)</label>
+<input type="text" id="tt-room" class="form-input" placeholder="e.g. Room 101">
+</div>
+</div>
+<div class="form-group">
+<label class="form-label" for="tt-teacher">Regular Teacher *</label>
+<select id="tt-teacher" class="form-select" required></select>
+</div>
+<button type="submit" class="btn btn-primary btn-block">Save Timetable Slot</button>
+</form>
+<div id="tt-slot-result" class="alert-box" style="display: none; margin-top: 0.9rem;"></div>
+</div>
+</div>
+
+<!-- Teacher Subject Knowledge Qualifications -->
+<div class="card">
+<div class="card-header">
+<h3>
+<svg viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
+<span>Teacher Subject Qualifications</span>
+</h3>
+</div>
+<div class="card-body">
+<form onsubmit="handleAddTeacherSkill(event)">
+<div class="form-group">
+<label class="form-label" for="skill-teacher">Teacher *</label>
+<select id="skill-teacher" class="form-select" required></select>
+</div>
+<div class="form-grid-2">
+<div class="form-group">
+<label class="form-label" for="skill-subject">Subject Knowledge *</label>
+<input type="text" id="skill-subject" class="form-input" placeholder="e.g. Physics" required>
+</div>
+<div class="form-group">
+<label class="form-label" for="skill-level">Proficiency</label>
+<select id="skill-level" class="form-select">
+<option value="PRIMARY" selected>Primary Specialist</option>
+<option value="SECONDARY">Secondary Cover</option>
+</select>
+</div>
+</div>
+<button type="submit" class="btn btn-secondary btn-block">Add Subject Qualification</button>
+</form>
+<div id="teacher-skills-summary" style="margin-top: 1rem; display: flex; flex-direction: column; gap: 0.5rem;"></div>
+</div>
+</div>
+</div>
+
+<!-- Right: School Timetable Directory -->
+<div class="card">
+<div class="card-header">
+<h3>
+<svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
+<span>School Timetable Directory</span>
+</h3>
+<span class="badge badge-muted" id="tt-count-badge">0 Slots</span>
+</div>
+<div class="card-body">
+<div class="directory-toolbar">
+<select id="filter-tt-day" class="form-select" onchange="loadTimetableDirectory()">
+<option value="">All Days</option>
+<option value="Monday">Monday</option>
+<option value="Tuesday">Tuesday</option>
+<option value="Wednesday">Wednesday</option>
+<option value="Thursday">Thursday</option>
+<option value="Friday">Friday</option>
+<option value="Saturday">Saturday</option>
+</select>
+<select id="filter-tt-class" class="form-select" onchange="loadTimetableDirectory()">
+<option value="">All Classes</option>
+<option value="9">Class 9</option>
+<option value="10">Class 10</option>
+<option value="11">Class 11</option>
+<option value="12">Class 12</option>
+</select>
+<button class="btn btn-secondary btn-sm" onclick="loadTimetableDirectory()">Refresh</button>
+</div>
+<div class="table-container">
+<table class="clean-table">
+<thead>
+<tr>
+<th>Day</th>
+<th>Period</th>
+<th>Class</th>
+<th>Subject</th>
+<th>Teacher</th>
+<th style="text-align: right;">Action</th>
+</tr>
+</thead>
+<tbody id="admin-timetable-body">
+<tr>
+<td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+Loading timetable...
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+
+</div>
+
 </div>
 </section>
 
@@ -1046,14 +1474,70 @@ Teacher ID: <strong id="teacher-display-id" style="color: var(--primary);">TCH-0
 </div>
 </div>
 </div>
+<div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+<button class="btn btn-primary btn-sm" onclick="openTeacherParticipationView()" style="align-items: center; gap: 0.4rem;">
+<svg viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"></path></svg>
+<span>Academic Participation &amp; Quizzes</span>
+</button>
 <button class="btn btn-secondary btn-sm" onclick="handleTeacherLogout()" style="align-items: center; gap: 0.4rem;">
 <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
 <span>Switch Teacher / Logout</span>
 </button>
 </div>
+</div>
 
 <!-- 1. ASSIGNED CLASSES LIST VIEW (DEFAULT) -->
 <div id="teacher-classes-view">
+
+<!-- Teacher Daily Attendance & Leave Status Card -->
+<div class="card" style="margin-bottom: 1.4rem;">
+<div class="card-header" style="flex-wrap: wrap; gap: 0.7rem;">
+<h3>
+<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+<span>My Daily Attendance &amp; Availability</span>
+</h3>
+<div style="display: flex; align-items: center; gap: 0.5rem;">
+<span class="badge badge-muted" id="teacher-att-date-badge">Today</span>
+<span class="badge badge-muted" id="teacher-att-status-badge">NOT MARKED</span>
+</div>
+</div>
+<div class="card-body" style="padding: 1.1rem 1.4rem;">
+<div style="display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; justify-content: space-between;">
+<div style="flex: 1; min-width: 240px;">
+<div style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 0.45rem;" id="teacher-att-summary-text">
+Please mark your daily attendance status (used for class readiness &amp; substitution scheduling).
+</div>
+<input type="text" id="teacher-att-reason" class="form-input" placeholder="Optional note / leave reason (e.g. Medical leave, Official duty)" style="max-width: 460px;">
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 0.55rem;">
+<button type="button" id="btn-teacher-mark-present" class="btn btn-success btn-sm" onclick="markMyTeacherAttendance('PRESENT')">
+<span>&#10003; Mark Present</span>
+</button>
+<button type="button" id="btn-teacher-mark-leave" class="btn btn-warning btn-sm" onclick="markMyTeacherAttendance('ON_LEAVE')">
+<span>On Leave</span>
+</button>
+</div>
+</div>
+<div id="teacher-att-feedback" class="alert-box" style="display: none; margin-top: 0.85rem;"></div>
+<div id="teacher-att-history" style="display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.9rem; padding-top: 0.85rem; border-top: 1px solid var(--border-color);"></div>
+</div>
+</div>
+
+<!-- Teacher's Today Timetable & Assigned Substitute Duties -->
+<div class="card" style="margin-bottom: 1.4rem;">
+<div class="card-header" style="flex-wrap: wrap; gap: 0.7rem;">
+<h3>
+<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+<span>Today's Timetable &amp; Substitute Duties</span>
+</h3>
+<span class="badge badge-primary" id="teacher-schedule-day-badge">Today</span>
+</div>
+<div class="card-body" style="padding: 1.1rem 1.4rem;">
+<div id="teacher-substitute-duties-box" style="margin-bottom: 0.9rem;"></div>
+<div id="teacher-regular-schedule-box" style="display: flex; flex-wrap: wrap; gap: 0.55rem;"></div>
+</div>
+</div>
+
 <div class="page-intro" style="margin-bottom: 1.2rem;">
 <h2>Classes You Are Handling</h2>
 </div>
@@ -1215,6 +1699,172 @@ Loading period roster...
 
 </div>
 
+<!-- 3. ACADEMIC PARTICIPATION & POST-CLASS LAN QUIZZES VIEW -->
+<div id="teacher-participation-view" style="display: none;">
+
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.2rem; flex-wrap: wrap; gap: 0.8rem;">
+<button class="btn btn-secondary btn-sm" onclick="backToTeacherClasses()" style="display: inline-flex; align-items: center; gap: 0.4rem;">
+<svg viewBox="0 0 24 24" style="width: 14px; height: 14px;"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+<span>Back to My Classes</span>
+</button>
+<div style="font-size: 0.95rem; font-weight: 700; color: var(--primary);">
+Academic Participation Analysis &amp; Post-Class LAN Quizzes
+</div>
+</div>
+
+<!-- KPI Row -->
+<div class="stats-row" style="margin-bottom: 1.4rem;">
+<div class="stat-card">
+<div class="stat-icon stat-blue">
+<svg viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"></path></svg>
+</div>
+<div class="stat-info">
+<span class="stat-label">Avg Participation Index</span>
+<span class="stat-value stat-value-blue" id="part-stat-index">0%</span>
+</div>
+</div>
+<div class="stat-card">
+<div class="stat-icon stat-green">
+<svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+</div>
+<div class="stat-info">
+<span class="stat-label">Avg Attendance</span>
+<span class="stat-value stat-value-green" id="part-stat-attendance">0%</span>
+</div>
+</div>
+<div class="stat-card">
+<div class="stat-icon stat-amber">
+<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+</div>
+<div class="stat-info">
+<span class="stat-label">Avg Quiz Score</span>
+<span class="stat-value" id="part-stat-quiz">0%</span>
+</div>
+</div>
+<div class="stat-card">
+<div class="stat-icon stat-rose">
+<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+</div>
+<div class="stat-info">
+<span class="stat-label">At-Risk / Shortage</span>
+<span class="stat-value stat-value-rose" id="part-stat-risk">0</span>
+</div>
+</div>
+</div>
+
+<!-- Quiz Authoring + Live Analytics -->
+<div class="grid-layout-admin" style="margin-bottom: 1.5rem;">
+
+<!-- Left: Create Quiz -->
+<div class="card">
+<div class="card-header">
+<h3>
+<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+<span>Author Post-Class LAN Quiz</span>
+</h3>
+<span class="badge badge-primary">6-Digit PIN</span>
+</div>
+<div class="card-body">
+<form id="form-teacher-create-quiz" onsubmit="handlePublishTeacherQuiz(event)">
+<div class="form-grid-2">
+<div class="form-group">
+<label class="form-label" for="quiz-title-input">Quiz Title *</label>
+<input type="text" id="quiz-title-input" class="form-input" placeholder="e.g. Lecture Check-in Quiz" required>
+</div>
+<div class="form-group">
+<label class="form-label" for="quiz-duration-input">Duration (Minutes)</label>
+<input type="number" id="quiz-duration-input" class="form-input" value="15" min="5" max="120" required>
+</div>
+</div>
+
+<div style="display: flex; justify-content: space-between; align-items: center; margin: 0.8rem 0 0.5rem 0;">
+<label class="form-label" style="margin-bottom: 0;">MCQ Questions (1-5)</label>
+<button type="button" class="btn btn-secondary btn-sm" onclick="addQuizQuestionBlock()">+ Add Question</button>
+</div>
+<div id="quiz-builder-questions" style="display: flex; flex-direction: column; gap: 0.85rem; margin-bottom: 1rem;"></div>
+
+<button type="submit" class="btn btn-primary btn-block" id="btn-publish-quiz">Publish Quiz &amp; Generate PIN</button>
+</form>
+<div id="quiz-publish-result" class="alert-box" style="display: none; margin-top: 0.9rem;"></div>
+</div>
+</div>
+
+<!-- Right: Live Quiz Comprehension Analytics -->
+<div class="card">
+<div class="card-header" style="flex-wrap: wrap; gap: 0.5rem;">
+<h3>
+<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+<span>Live Quiz Comprehension Analytics</span>
+</h3>
+<button class="btn btn-secondary btn-sm" onclick="loadTeacherQuizAnalytics()">Refresh</button>
+</div>
+<div class="card-body">
+<div id="teacher-quiz-analytics-box" style="margin-bottom: 1rem;">
+<div style="color: var(--text-muted); font-size: 0.85rem;">Loading quiz analytics...</div>
+</div>
+<div style="border-top: 1px solid var(--border-color); padding-top: 0.85rem;">
+<div style="font-weight: 700; font-size: 0.86rem; margin-bottom: 0.5rem;">Recent Quizzes</div>
+<div id="teacher-quiz-list-box" style="display: flex; flex-direction: column; gap: 0.45rem;"></div>
+</div>
+</div>
+</div>
+
+</div>
+
+<!-- Student Academic Participation Breakdown Table -->
+<div class="card">
+<div class="card-header" style="flex-wrap: wrap; gap: 0.7rem;">
+<h3>
+<svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>
+<span>Student Academic Participation Summary</span>
+</h3>
+<span class="badge badge-muted" id="part-student-count-badge">0 Students</span>
+</div>
+<div class="card-body">
+<div class="directory-toolbar" style="margin-bottom: 1rem;">
+<select id="filter-part-class" class="form-select" onchange="loadTeacherParticipationSummary()">
+<option value="">All Classes</option>
+<option value="9">Class 9</option>
+<option value="10">Class 10</option>
+<option value="11">Class 11</option>
+<option value="12">Class 12</option>
+</select>
+<select id="filter-part-section" class="form-select" onchange="loadTeacherParticipationSummary()">
+<option value="">All Sections</option>
+<option value="A">Section A</option>
+<option value="B">Section B</option>
+<option value="C">Section C</option>
+</select>
+<button class="btn btn-secondary btn-sm" onclick="loadTeacherParticipationSummary()">Refresh Analysis</button>
+</div>
+<div class="table-container">
+<table class="clean-table">
+<thead>
+<tr>
+<th>Roll No</th>
+<th>Student Name</th>
+<th>Class</th>
+<th>Attendance (40%)</th>
+<th>Attention (30%)</th>
+<th>Quiz Avg (30%)</th>
+<th>Participation Score</th>
+<th>Standing</th>
+</tr>
+</thead>
+<tbody id="teacher-participation-tbody">
+<tr>
+<td colspan="8" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+Loading participation analysis...
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+
+</div>
+
 </div>
 </section>
 
@@ -1346,6 +1996,61 @@ No attendance marked yet.<br>Step in front of the camera to check in.
 </div>
 
 </div>
+
+<!-- Student LAN Self-Service: Post-Class Quiz & My Participation -->
+<div class="grid-layout-admin" style="margin-top: 1.6rem;">
+
+<!-- Left: Post-Class LAN Comprehension Quiz -->
+<div class="card">
+<div class="card-header">
+<h3>
+<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+<span>Post-Class LAN Comprehension Quiz</span>
+</h3>
+<span class="badge badge-primary" id="student-quiz-timer-badge">PIN Required</span>
+</div>
+<div class="card-body">
+<form id="form-student-quiz-fetch" onsubmit="handleStudentFetchQuiz(event)" style="margin-bottom: 1rem;">
+<div class="form-grid-2">
+<div class="form-group">
+<label class="form-label" for="stu-quiz-roll">Roll Number *</label>
+<input type="text" id="stu-quiz-roll" class="form-input" placeholder="e.g. 10A-01" required>
+</div>
+<div class="form-group">
+<label class="form-label" for="stu-quiz-pin">Session PIN *</label>
+<input type="text" id="stu-quiz-pin" class="form-input" placeholder="e.g. 482910" maxlength="6" required>
+</div>
+</div>
+<button type="submit" class="btn btn-primary btn-block">Load Classroom Quiz</button>
+</form>
+
+<div id="student-quiz-feedback" class="alert-box" style="display: none;"></div>
+<div id="student-quiz-container" style="display: none; margin-top: 1rem;"></div>
+</div>
+</div>
+
+<!-- Right: Personal Attendance & Academic Participation -->
+<div class="card">
+<div class="card-header">
+<h3>
+<svg viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"></path></svg>
+<span>My Attendance &amp; Participation</span>
+</h3>
+<span class="badge badge-muted">Private View</span>
+</div>
+<div class="card-body">
+<form onsubmit="handleStudentCheckParticipation(event)" style="display: flex; gap: 0.6rem; margin-bottom: 1rem; flex-wrap: wrap;">
+<input type="text" id="stu-part-roll" class="form-input" placeholder="Enter your Roll Number (e.g. 10A-01)" style="flex: 1; min-width: 180px;" required>
+<button type="submit" class="btn btn-secondary btn-sm">Check My Record</button>
+</form>
+<div id="student-participation-result" style="font-size: 0.86rem; color: var(--text-muted);">
+Enter your roll number to check your verified attendance percentage, shortage status, quiz scores, and participation summary.
+</div>
+</div>
+</div>
+
+</div>
+
 </section>
 
 </main>
@@ -1401,6 +2106,6 @@ No attendance marked yet.<br>Step in front of the camera to check in.
 </div>
 </div>
 
-<script src="/static/app.js?v=4.2"></script>
+<script src="/static/app.js?v=4.7"></script>
 </body>
 </html>

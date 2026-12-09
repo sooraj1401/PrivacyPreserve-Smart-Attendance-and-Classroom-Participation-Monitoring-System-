@@ -18,6 +18,12 @@ from PIL import Image
 from app.config import settings
 from app.database.connection import get_db
 from app.database.models import User, Student, BiometricVectorMeta, AuditEvent, TeacherClassAssignment
+from app.database.crud import (
+    get_all_teachers_attendance,
+    normalize_attendance_date,
+    serialize_teacher_attendance,
+    upsert_teacher_attendance
+)
 from app.auth.security import get_password_hash
 from app.database.retention import get_storage_stats, run_retention_and_compaction
 from app.auth.rbac import require_roles, log_audit_event
@@ -291,6 +297,11 @@ def get_system_health(current_user: User = Depends(require_roles(["admin"]))):
         "models": {
             "detector": "SCRFD-500M (ONNX)",
             "recognizer": "MobileFaceNet-WebFace600K (ONNX)",
+            "object_detector": (
+                "Ultralytics YOLOv8n (.pt Ready)"
+                if settings.OBJECT_MODEL_PATH.exists()
+                else f"Ultralytics YOLOv8n (.pt Standby - place model at {settings.OBJECT_MODEL_PATH.name})"
+            ),
             "tracker": "ByteTrack Kalman Filter",
             "attention": "solvePnP 3D Head Pose + 10s Matrix"
         },
@@ -478,5 +489,68 @@ def delete_teacher(
         target_resource=f"USER:{user_id}",
         reason=f"Administrator removed teacher account '{teacher_name}'"
     )
-
     return {"status": "success", "message": f"Teacher '{teacher_name}' removed."}
+
+
+# ==========================================
+# ADMIN: DAILY TEACHER ATTENDANCE & ABSENCES
+# ==========================================
+
+class AdminTeacherAttendanceRequest(BaseModel):
+    teacher_id: int
+    status: str  # 'PRESENT', 'ABSENT', 'ON_LEAVE'
+    attendance_date: Optional[str] = None
+    reason: Optional[str] = None
+
+
+@router.get("/teacher-attendance")
+def list_teachers_attendance(
+    attendance_date: Optional[str] = Query(None),
+    current_user: User = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db)
+):
+    """Returns daily attendance status across all registered teachers."""
+    try:
+        return get_all_teachers_attendance(db, attendance_date=attendance_date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid attendance_date format. Use YYYY-MM-DD.")
+
+
+@router.post("/teacher-attendance")
+def admin_mark_teacher_attendance(
+    payload: AdminTeacherAttendanceRequest,
+    current_user: User = Depends(require_roles(["admin"])),
+    db: Session = Depends(get_db)
+):
+    """Allows Admin to mark or override a teacher's daily attendance status."""
+    teacher = db.query(User).filter(User.user_id == payload.teacher_id, User.role == "teacher").first()
+    if not teacher:
+        raise HTTPException(status_code=404, detail="Teacher not found.")
+
+    try:
+        record = upsert_teacher_attendance(
+            db=db,
+            teacher_id=teacher.user_id,
+            status_value=payload.status,
+            attendance_date=payload.attendance_date,
+            marked_by=current_user.user_id,
+            reason=payload.reason
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    log_audit_event(
+        db=db,
+        actor_id=str(current_user.user_id),
+        role="admin",
+        action_type="ADMIN_MARK_TEACHER_ATTENDANCE",
+        target_resource=f"TEACHER:{teacher.user_id}:{record.attendance_date}",
+        reason=f"Admin marked {teacher.full_name} as {record.status}" + (f" ({record.reason})" if record.reason else "")
+    )
+
+    return {
+        "status": "success",
+        "teacher_id": teacher.user_id,
+        "full_name": teacher.full_name,
+        "attendance": serialize_teacher_attendance(record, record.attendance_date)
+    }

@@ -681,16 +681,20 @@ function openAdminPage(page) {
   const landingView = document.getElementById('admin-landing-view');
   const secStudents = document.getElementById('admin-section-students');
   const secTeachers = document.getElementById('admin-section-teachers');
+  const secSub = document.getElementById('admin-section-substitution');
   const cardStudents = document.getElementById('hub-card-students');
   const cardTeachers = document.getElementById('hub-card-teachers');
+  const cardSub = document.getElementById('hub-card-substitution');
 
   if (page === 'students') {
     if (landingView) landingView.style.display = 'none';
     if (secTeachers) secTeachers.style.display = 'none';
+    if (secSub) secSub.style.display = 'none';
     if (secStudents) secStudents.style.display = 'block';
 
     if (cardStudents) cardStudents.classList.add('active');
     if (cardTeachers) cardTeachers.classList.remove('active');
+    if (cardSub) cardSub.classList.remove('active');
 
     loadStudentsList();
     fetchStorageStats();
@@ -699,22 +703,40 @@ function openAdminPage(page) {
   } else if (page === 'teachers') {
     if (landingView) landingView.style.display = 'none';
     if (secStudents) secStudents.style.display = 'none';
+    if (secSub) secSub.style.display = 'none';
     if (secTeachers) secTeachers.style.display = 'block';
 
     if (cardStudents) cardStudents.classList.remove('active');
     if (cardTeachers) cardTeachers.classList.add('active');
+    if (cardSub) cardSub.classList.remove('active');
 
     stopCamera();
     loadAdminTeachersList();
+    loadAdminTeacherAttendance();
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  } else {
-    // page === 'landing' (Default 2 boxes view)
+  } else if (page === 'substitution') {
+    if (landingView) landingView.style.display = 'none';
     if (secStudents) secStudents.style.display = 'none';
     if (secTeachers) secTeachers.style.display = 'none';
+    if (secSub) secSub.style.display = 'block';
+
+    if (cardStudents) cardStudents.classList.remove('active');
+    if (cardTeachers) cardTeachers.classList.remove('active');
+    if (cardSub) cardSub.classList.add('active');
+
+    stopCamera();
+    initSubstitutionPage();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else {
+    // page === 'landing' (Default boxes view)
+    if (secStudents) secStudents.style.display = 'none';
+    if (secTeachers) secTeachers.style.display = 'none';
+    if (secSub) secSub.style.display = 'none';
     if (landingView) landingView.style.display = 'block';
 
     if (cardStudents) cardStudents.classList.remove('active');
     if (cardTeachers) cardTeachers.classList.remove('active');
+    if (cardSub) cardSub.classList.remove('active');
 
     stopCamera();
     fetchHubBadges();
@@ -732,9 +754,10 @@ function switchAdminHub(hub) {
 
 async function fetchHubBadges() {
   try {
-    const [summaryRes, teachersRes] = await Promise.all([
+    const [summaryRes, teachersRes, ttRes] = await Promise.all([
       fetch('/api/admin/classes-summary', { headers: { 'X-Role': 'admin' } }),
-      fetch('/api/admin/teachers', { headers: { 'X-Role': 'admin' } })
+      fetch('/api/admin/teachers', { headers: { 'X-Role': 'admin' } }),
+      fetch('/api/substitution/timetable', { headers: { 'X-Role': 'admin' } })
     ]);
 
     if (summaryRes.ok) {
@@ -750,6 +773,14 @@ async function fetchHubBadges() {
       const badgeTeachers = document.getElementById('hub-badge-teachers');
       if (badgeTeachers && Array.isArray(teachers)) {
         badgeTeachers.innerText = `${teachers.length} Registered`;
+      }
+    }
+
+    if (ttRes.ok) {
+      const tt = await ttRes.json();
+      const badgeSub = document.getElementById('hub-badge-substitution');
+      if (badgeSub) {
+        badgeSub.innerText = `${tt.total || 0} Slots`;
       }
     }
   } catch (err) {
@@ -943,6 +974,7 @@ async function handleAdminTeacherRegister(e) {
       document.getElementById('admin-tch-pass').value = '';
 
       loadAdminTeachersList();
+      loadAdminTeacherAttendance();
       fetchHubBadges();
     } else {
       resultBox.className = 'alert-box alert-danger';
@@ -967,10 +999,531 @@ async function deleteAdminTeacher(userId, name) {
     });
     if (res.ok) {
       loadAdminTeachersList();
+      loadAdminTeacherAttendance();
       fetchHubBadges();
     } else {
       const data = await res.json();
       alert('Failed to remove teacher: ' + (data.detail || 'Server error'));
+    }
+  } catch (err) {
+    alert('Network error: ' + err);
+  }
+}
+
+// ==========================================
+// ADMIN: DAILY TEACHER ATTENDANCE MANAGEMENT
+// ==========================================
+async function loadAdminTeacherAttendance() {
+  const tbody = document.getElementById('admin-teacher-attendance-body');
+  const dateInput = document.getElementById('admin-tatt-date');
+  if (!tbody) return;
+
+  if (dateInput && !dateInput.value) {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    dateInput.value = `${yyyy}-${mm}-${dd}`;
+  }
+
+  const dateVal = dateInput ? dateInput.value : '';
+  const url = dateVal
+    ? `/api/admin/teacher-attendance?attendance_date=${encodeURIComponent(dateVal)}`
+    : '/api/admin/teacher-attendance';
+
+  try {
+    const res = await fetch(url, { headers: { 'X-Role': 'admin' } });
+    if (!res.ok) return;
+    const data = await res.json();
+    const summary = data.summary || {};
+
+    const pEl = document.getElementById('admin-tatt-present');
+    const lEl = document.getElementById('admin-tatt-leave');
+    const aEl = document.getElementById('admin-tatt-absent');
+    const uEl = document.getElementById('admin-tatt-unmarked');
+    if (pEl) pEl.innerText = `${summary.present || 0} Present`;
+    if (lEl) lEl.innerText = `${summary.on_leave || 0} On Leave`;
+    if (aEl) aEl.innerText = `${summary.absent || 0} Absent`;
+    if (uEl) uEl.innerText = `${summary.not_marked || 0} Not Marked`;
+
+    const teachers = data.teachers || [];
+    tbody.innerHTML = '';
+    if (teachers.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+            No registered teachers found.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    teachers.forEach(t => {
+      const badge = getTeacherAttendanceBadge(t.status);
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td style="font-family: monospace; font-weight: 700; color: var(--primary);">${t.identifier || t.username}</td>
+        <td><strong>${t.full_name}</strong></td>
+        <td><span class="badge ${badge.cls}">${badge.label}</span></td>
+        <td style="font-size: 0.85rem; color: var(--text-secondary);">${t.check_in_time || '—'}</td>
+        <td style="font-size: 0.84rem; color: var(--text-muted);">${t.reason || '—'}</td>
+        <td style="text-align: right; white-space: nowrap;">
+          <button class="btn btn-success btn-sm" onclick="adminMarkTeacherAttendance(${t.user_id}, 'PRESENT')">Present</button>
+          <button class="btn btn-warning btn-sm" onclick="adminMarkTeacherAttendance(${t.user_id}, 'ON_LEAVE')">Leave</button>
+          <button class="btn btn-danger btn-sm" onclick="adminMarkTeacherAttendance(${t.user_id}, 'ABSENT')">Absent</button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+  } catch (err) {
+    console.error('Error loading admin teacher attendance:', err);
+  }
+}
+
+async function adminMarkTeacherAttendance(teacherId, statusValue) {
+  const dateInput = document.getElementById('admin-tatt-date');
+  const reasonInput = document.getElementById('admin-tatt-reason');
+  const attendance_date = dateInput && dateInput.value ? dateInput.value : null;
+  const reason = reasonInput && reasonInput.value.trim() ? reasonInput.value.trim() : null;
+
+  try {
+    const res = await fetch('/api/admin/teacher-attendance', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Role': 'admin' },
+      body: JSON.stringify({
+        teacher_id: teacherId,
+        status: statusValue,
+        attendance_date,
+        reason
+      })
+    });
+    const data = await res.json();
+    if (res.ok && data.status === 'success') {
+      loadAdminTeacherAttendance();
+    } else {
+      alert('Failed to update teacher attendance: ' + (data.detail || 'Server error'));
+    }
+  } catch (err) {
+    alert('Network error: ' + err);
+  }
+}
+
+// ==========================================
+// ADMIN: TIMETABLE & INTELLIGENT SUBSTITUTION
+// ==========================================
+function getTodayIsoDate() {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+async function initSubstitutionPage() {
+  const dateInput = document.getElementById('sub-date-input');
+  if (dateInput && !dateInput.value) {
+    dateInput.value = getTodayIsoDate();
+  }
+  await populateSubstitutionTeacherDropdowns();
+  await Promise.all([
+    loadSubstitutionDashboard(),
+    loadTimetableDirectory(),
+    loadTeacherSkillsList()
+  ]);
+}
+
+async function populateSubstitutionTeacherDropdowns() {
+  try {
+    const res = await fetch('/api/admin/teachers', { headers: { 'X-Role': 'admin' } });
+    if (!res.ok) return;
+    const teachers = await res.json();
+    ['tt-teacher', 'skill-teacher'].forEach(selId => {
+      const sel = document.getElementById(selId);
+      if (!sel) return;
+      const prev = sel.value;
+      sel.innerHTML = '';
+      if (!Array.isArray(teachers) || teachers.length === 0) {
+        sel.innerHTML = '<option value="">No registered teachers</option>';
+        return;
+      }
+      teachers.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.user_id;
+        opt.innerText = `${t.full_name} (${t.identifier || t.username})`;
+        sel.appendChild(opt);
+      });
+      if (prev) sel.value = prev;
+    });
+  } catch (err) {
+    console.warn('Could not load teachers for timetable dropdown:', err);
+  }
+}
+
+async function loadSubstitutionDashboard() {
+  const dateInput = document.getElementById('sub-date-input');
+  const dayOverrideEl = document.getElementById('sub-day-override');
+  const dateVal = dateInput && dateInput.value ? dateInput.value : getTodayIsoDate();
+  const dayOverride = dayOverrideEl ? dayOverrideEl.value : '';
+
+  let needsUrl = `/api/substitution/needs?date=${encodeURIComponent(dateVal)}`;
+  if (dayOverride) needsUrl += `&day_override=${encodeURIComponent(dayOverride)}`;
+
+  try {
+    const [needsRes, schedRes] = await Promise.all([
+      fetch(needsUrl, { headers: { 'X-Role': 'admin' } }),
+      fetch(`/api/substitution/schedule?date=${encodeURIComponent(dateVal)}`, { headers: { 'X-Role': 'admin' } })
+    ]);
+
+    if (needsRes.ok) {
+      const data = await needsRes.json();
+      const summary = data.summary || {};
+      const dayBadge = document.getElementById('sub-day-badge');
+      if (dayBadge) dayBadge.innerText = `${data.day_of_week} • ${data.date}`;
+
+      const absEl = document.getElementById('sub-stat-absent');
+      const uncEl = document.getElementById('sub-stat-uncovered');
+      const covEl = document.getElementById('sub-stat-covered');
+      if (absEl) absEl.innerText = summary.absent_teachers_count || 0;
+      if (uncEl) uncEl.innerText = summary.uncovered || 0;
+      if (covEl) covEl.innerText = summary.covered || 0;
+
+      renderSubstitutionNeedsTable(data);
+    }
+
+    if (schedRes.ok) {
+      const sched = await schedRes.json();
+      renderSubstitutionScheduleTable(sched);
+    }
+  } catch (err) {
+    console.error('Error loading substitution dashboard:', err);
+  }
+}
+
+function renderSubstitutionNeedsTable(data) {
+  const tbody = document.getElementById('sub-needs-table-body');
+  if (!tbody) return;
+  const needs = data.needs || [];
+
+  if (needs.length === 0) {
+    const absCount = (data.absent_teachers || []).length;
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="5" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+          ${absCount === 0
+            ? `No teachers are marked Absent or On Leave for <strong>${data.date}</strong>.`
+            : `No timetable classes found on <strong>${data.day_of_week}</strong> for absent teachers.`}
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = '';
+  needs.forEach(item => {
+    const tr = document.createElement('tr');
+    const candidates = item.candidates || [];
+    let selectorHtml = '';
+    let actionHtml = '';
+
+    if (item.is_covered && item.assigned_substitution) {
+      const sub = item.assigned_substitution;
+      selectorHtml = `
+        <span class="badge badge-success">Assigned: ${sub.substitute_name}</span>
+        <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 0.25rem;">${sub.match_reason || ''}</div>
+      `;
+      actionHtml = `
+        <button class="btn btn-danger btn-sm" onclick="cancelSubstitutionAssignment(${sub.substitution_id})">Cancel</button>
+      `;
+    } else if (candidates.length === 0) {
+      selectorHtml = `<span class="badge badge-danger">No conflict-free free teacher available</span>`;
+      actionHtml = `<span style="font-size: 0.78rem; color: var(--text-muted);">—</span>`;
+    } else {
+      const optionsHtml = candidates.map((c, idx) => {
+        const matchTag = c.subject_match ? '★ Subject Match' : 'Available';
+        return `<option value="${c.teacher_id}">${idx === 0 ? '[Best] ' : ''}${c.full_name} — Score ${c.score} (${matchTag}, ${c.attendance_status})</option>`;
+      }).join('');
+      const bestReason = candidates[0].reason || '';
+      selectorHtml = `
+        <select class="form-select" id="sub-candidate-select-${item.slot_id}" style="min-width: 260px;">
+          ${optionsHtml}
+        </select>
+        <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.25rem;">${bestReason}</div>
+      `;
+      actionHtml = `
+        <button class="btn btn-primary btn-sm" onclick="assignSelectedSubstitute(${item.slot_id})">Assign</button>
+      `;
+    }
+
+    tr.innerHTML = `
+      <td>
+        <strong>${item.period_number}</strong><br>
+        <small style="color: var(--text-muted);">${item.start_time} - ${item.end_time}</small>
+      </td>
+      <td>
+        <strong>Class ${item.student_class}-${item.section}</strong><br>
+        <span style="font-size: 0.85rem; color: var(--primary);">${item.subject_name}</span>
+      </td>
+      <td>
+        <strong>${item.absent_teacher_name}</strong><br>
+        <span class="badge ${item.absent_status === 'ON_LEAVE' ? 'badge-warning' : 'badge-danger'}" style="font-size: 0.7rem;">${item.absent_status}</span>
+      </td>
+      <td>${selectorHtml}</td>
+      <td style="text-align: right; white-space: nowrap;">${actionHtml}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderSubstitutionScheduleTable(schedData) {
+  const tbody = document.getElementById('sub-schedule-table-body');
+  const badge = document.getElementById('sub-schedule-count-badge');
+  const list = schedData.schedule || [];
+  if (badge) badge.innerText = `${list.length} Assigned`;
+  if (!tbody) return;
+
+  if (list.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2rem;">
+          No substitutions assigned for ${schedData.date || 'selected date'}.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = '';
+  list.forEach(s => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${s.period_number}</strong><br><small style="color: var(--text-muted);">${s.start_time} - ${s.end_time}</small></td>
+      <td>Class ${s.student_class}-${s.section}</td>
+      <td>${s.subject_name}</td>
+      <td>${s.absent_teacher_name}</td>
+      <td><strong style="color: #047857;">${s.substitute_teacher_name}</strong></td>
+      <td style="font-size: 0.78rem; color: var(--text-muted); max-width: 280px;">Score ${s.match_score} • ${s.match_reason}</td>
+      <td style="text-align: right;">
+        <button class="btn btn-danger btn-sm" onclick="cancelSubstitutionAssignment(${s.substitution_id})">Cancel</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+async function assignSelectedSubstitute(slotId) {
+  const sel = document.getElementById(`sub-candidate-select-${slotId}`);
+  const dateInput = document.getElementById('sub-date-input');
+  const feedback = document.getElementById('sub-feedback-box');
+  if (!sel || !sel.value) return;
+
+  const substitution_date = dateInput && dateInput.value ? dateInput.value : getTodayIsoDate();
+  try {
+    const res = await fetch('/api/substitution/assign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Role': 'admin' },
+      body: JSON.stringify({
+        slot_id: slotId,
+        substitute_teacher_id: Number(sel.value),
+        substitution_date
+      })
+    });
+    const data = await res.json();
+    if (feedback) {
+      feedback.style.display = 'block';
+      feedback.className = res.ok ? 'alert-box alert-success' : 'alert-box alert-danger';
+      feedback.innerText = res.ok ? data.message : (data.detail || 'Could not assign substitute.');
+    }
+    if (res.ok) loadSubstitutionDashboard();
+  } catch (err) {
+    alert('Network error: ' + err);
+  }
+}
+
+async function autoAssignAllSubstitutes() {
+  const dateInput = document.getElementById('sub-date-input');
+  const dayOverrideEl = document.getElementById('sub-day-override');
+  const feedback = document.getElementById('sub-feedback-box');
+  const dateVal = dateInput && dateInput.value ? dateInput.value : getTodayIsoDate();
+  const dayOverride = dayOverrideEl ? dayOverrideEl.value : '';
+
+  let url = `/api/substitution/auto-assign?date=${encodeURIComponent(dateVal)}`;
+  if (dayOverride) url += `&day_override=${encodeURIComponent(dayOverride)}`;
+
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'X-Role': 'admin' } });
+    const data = await res.json();
+    if (feedback) {
+      feedback.style.display = 'block';
+      feedback.className = res.ok ? 'alert-box alert-success' : 'alert-box alert-danger';
+      feedback.innerText = res.ok
+        ? `Auto-assigned ${data.assigned_count} conflict-free substitute(s). Unresolved: ${data.unresolvable_count}.`
+        : (data.detail || 'Auto-assign failed.');
+    }
+    loadSubstitutionDashboard();
+  } catch (err) {
+    alert('Network error: ' + err);
+  }
+}
+
+async function cancelSubstitutionAssignment(substitutionId) {
+  try {
+    const res = await fetch(`/api/substitution/assign/${substitutionId}`, {
+      method: 'DELETE',
+      headers: { 'X-Role': 'admin' }
+    });
+    if (res.ok) {
+      loadSubstitutionDashboard();
+    }
+  } catch (err) {
+    alert('Network error: ' + err);
+  }
+}
+
+async function loadTimetableDirectory() {
+  const tbody = document.getElementById('admin-timetable-body');
+  const dayFilter = document.getElementById('filter-tt-day');
+  const clsFilter = document.getElementById('filter-tt-class');
+  if (!tbody) return;
+
+  let url = '/api/substitution/timetable?';
+  if (dayFilter && dayFilter.value) url += `day_of_week=${encodeURIComponent(dayFilter.value)}&`;
+  if (clsFilter && clsFilter.value) url += `student_class=${encodeURIComponent(clsFilter.value)}&`;
+
+  try {
+    const res = await fetch(url, { headers: { 'X-Role': 'admin' } });
+    if (!res.ok) return;
+    const data = await res.json();
+    const slots = data.slots || [];
+
+    const statEl = document.getElementById('sub-stat-slots');
+    const badgeEl = document.getElementById('tt-count-badge');
+    const hubBadge = document.getElementById('hub-badge-substitution');
+    if (statEl && !(dayFilter && dayFilter.value) && !(clsFilter && clsFilter.value)) statEl.innerText = slots.length;
+    if (badgeEl) badgeEl.innerText = `${slots.length} Slots`;
+    if (hubBadge && !(dayFilter && dayFilter.value) && !(clsFilter && clsFilter.value)) hubBadge.innerText = `${slots.length} Slots`;
+
+    if (slots.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-muted); padding: 2rem;">No timetable slots match the selected filter.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = '';
+    slots.forEach(s => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${s.day_of_week}</strong></td>
+        <td>${s.period_number}<br><small style="color: var(--text-muted);">${s.start_time} - ${s.end_time}</small></td>
+        <td>Class ${s.student_class}-${s.section}${s.room_number ? `<br><small style="color: var(--text-muted);">${s.room_number}</small>` : ''}</td>
+        <td>${s.subject_name}</td>
+        <td>${s.teacher_name}</td>
+        <td style="text-align: right;">
+          <button class="btn btn-danger btn-sm" onclick="deleteTimetableSlot(${s.slot_id})">Delete</button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+  } catch (err) {
+    console.error('Error loading timetable directory:', err);
+  }
+}
+
+async function handleCreateTimetableSlot(e) {
+  e.preventDefault();
+  const resultBox = document.getElementById('tt-slot-result');
+  const payload = {
+    day_of_week: document.getElementById('tt-day').value,
+    period_number: document.getElementById('tt-period').value,
+    student_class: document.getElementById('tt-class').value,
+    section: document.getElementById('tt-section').value,
+    subject_name: document.getElementById('tt-subject').value.trim(),
+    room_number: document.getElementById('tt-room').value.trim() || null,
+    teacher_id: Number(document.getElementById('tt-teacher').value)
+  };
+
+  try {
+    const res = await fetch('/api/substitution/timetable', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Role': 'admin' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (resultBox) {
+      resultBox.style.display = 'block';
+      resultBox.className = res.ok ? 'alert-box alert-success' : 'alert-box alert-danger';
+      resultBox.innerText = res.ok ? data.message : (data.detail || 'Could not add timetable slot.');
+    }
+    if (res.ok) {
+      loadTimetableDirectory();
+      loadSubstitutionDashboard();
+    }
+  } catch (err) {
+    alert('Network error: ' + err);
+  }
+}
+
+async function deleteTimetableSlot(slotId) {
+  if (!confirm('Delete this timetable slot?')) return;
+  try {
+    const res = await fetch(`/api/substitution/timetable/${slotId}`, {
+      method: 'DELETE',
+      headers: { 'X-Role': 'admin' }
+    });
+    if (res.ok) {
+      loadTimetableDirectory();
+      loadSubstitutionDashboard();
+    }
+  } catch (err) {
+    alert('Network error: ' + err);
+  }
+}
+
+async function loadTeacherSkillsList() {
+  const box = document.getElementById('teacher-skills-summary');
+  if (!box) return;
+  try {
+    const res = await fetch('/api/substitution/skills', { headers: { 'X-Role': 'admin' } });
+    if (!res.ok) return;
+    const data = await res.json();
+    const teachers = data.teachers || [];
+    box.innerHTML = teachers.map(t => {
+      const explicitPills = (t.skills || []).map(sk =>
+        `<span class="badge badge-primary" style="font-size: 0.72rem;">${sk.subject_name} (${sk.proficiency_level})</span>`
+      ).join(' ');
+      const classSubs = (t.assigned_subjects || []).map(s =>
+        `<span class="badge badge-muted" style="font-size: 0.72rem;">${s}</span>`
+      ).join(' ');
+      return `
+        <div style="padding: 0.55rem 0.75rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.82rem;">
+          <strong>${t.full_name}</strong>: ${explicitPills || ''} ${classSubs || ''}
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    console.warn('Could not load teacher skills:', err);
+  }
+}
+
+async function handleAddTeacherSkill(e) {
+  e.preventDefault();
+  const payload = {
+    teacher_id: Number(document.getElementById('skill-teacher').value),
+    subject_name: document.getElementById('skill-subject').value.trim(),
+    proficiency_level: document.getElementById('skill-level').value
+  };
+  try {
+    const res = await fetch('/api/substitution/skills', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Role': 'admin' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      document.getElementById('skill-subject').value = '';
+      loadTeacherSkillsList();
+      loadSubstitutionDashboard();
+    } else {
+      const data = await res.json();
+      alert(data.detail || 'Failed to save skill.');
     }
   } catch (err) {
     alert('Network error: ' + err);
@@ -1005,6 +1558,8 @@ function initTeacherPortal() {
     if (nameEl) nameEl.innerText = currentTeacher.full_name || currentTeacher.username;
     if (idEl) idEl.innerText = currentTeacher.identifier || currentTeacher.username;
     loadTeacherClasses();
+    loadMyTeacherAttendance();
+    loadMyTeacherSchedule();
   } else {
     if (authContainer) authContainer.style.display = 'block';
     if (dashContainer) dashContainer.style.display = 'none';
@@ -1199,12 +1754,180 @@ async function handleTeacherRegister(e) {
   }
 }
 
+function getTeacherRequestHeaders(extraHeaders = {}) {
+  const headers = { 'X-Role': 'teacher', ...extraHeaders };
+  if (currentTeacher && currentTeacher.user_id) {
+    headers['X-Teacher-Id'] = String(currentTeacher.user_id);
+    headers['X-Teacher-Username'] = currentTeacher.username;
+  }
+  return headers;
+}
+
+function getTeacherAttendanceBadge(status) {
+  if (status === 'PRESENT') return { cls: 'badge-success', label: 'PRESENT' };
+  if (status === 'ON_LEAVE') return { cls: 'badge-warning', label: 'ON LEAVE' };
+  if (status === 'ABSENT') return { cls: 'badge-danger', label: 'ABSENT' };
+  return { cls: 'badge-muted', label: 'NOT MARKED' };
+}
+
+async function loadMyTeacherAttendance() {
+  const dateBadge = document.getElementById('teacher-att-date-badge');
+  const statusBadge = document.getElementById('teacher-att-status-badge');
+  const summaryText = document.getElementById('teacher-att-summary-text');
+  const reasonInput = document.getElementById('teacher-att-reason');
+  const historyBox = document.getElementById('teacher-att-history');
+  if (!statusBadge) return;
+
+  try {
+    const res = await fetch('/api/teacher/my-attendance', { headers: getTeacherRequestHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    const today = data.today || {};
+    const badge = getTeacherAttendanceBadge(today.status);
+
+    if (dateBadge) dateBadge.innerText = today.attendance_date || 'Today';
+    statusBadge.className = `badge ${badge.cls}`;
+    statusBadge.innerText = badge.label;
+
+    if (summaryText) {
+      if (today.status === 'PRESENT') {
+        summaryText.innerHTML = `Checked in as <strong>Present</strong>${today.check_in_time ? ` at <strong>${today.check_in_time}</strong>` : ''}.${today.reason ? ` Note: ${today.reason}` : ''}`;
+      } else if (today.status === 'ABSENT' || today.status === 'ON_LEAVE') {
+        summaryText.innerHTML = `Marked <strong>${badge.label}</strong> today.${today.reason ? ` Reason: ${today.reason}` : ''} (Eligible for substitute assignment.)`;
+      } else {
+        summaryText.innerText = 'Please mark your daily attendance status (used for class readiness & substitution scheduling).';
+      }
+    }
+
+    if (reasonInput && today.reason && !reasonInput.value) {
+      reasonInput.value = today.reason;
+    }
+
+    if (historyBox) {
+      const history = data.history || [];
+      if (history.length === 0) {
+        historyBox.innerHTML = '<span style="font-size: 0.78rem; color: var(--text-muted);">No prior attendance history recorded yet.</span>';
+      } else {
+        historyBox.innerHTML = '<span style="font-size: 0.78rem; color: var(--text-muted); margin-right: 0.35rem; align-self: center;">Recent:</span>' +
+          history.map(h => {
+            const b = getTeacherAttendanceBadge(h.status);
+            return `<span class="badge ${b.cls}" style="font-size: 0.72rem;" title="${h.reason || ''}">${h.attendance_date}: ${b.label}${h.check_in_time ? ' (' + h.check_in_time + ')' : ''}</span>`;
+          }).join('');
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load teacher attendance:', err);
+  }
+}
+
+async function markMyTeacherAttendance(statusValue) {
+  const reasonInput = document.getElementById('teacher-att-reason');
+  const feedback = document.getElementById('teacher-att-feedback');
+  const btnPresent = document.getElementById('btn-teacher-mark-present');
+  const btnLeave = document.getElementById('btn-teacher-mark-leave');
+  const reason = reasonInput ? reasonInput.value.trim() : '';
+
+  if (feedback) {
+    feedback.style.display = 'none';
+  }
+  if (btnPresent) btnPresent.disabled = true;
+  if (btnLeave) btnLeave.disabled = true;
+
+  try {
+    const res = await fetch('/api/teacher/mark-attendance', {
+      method: 'POST',
+      headers: getTeacherRequestHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ status: statusValue, reason: reason || null })
+    });
+
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (e) {}
+
+    if (res.ok && data.status === 'success') {
+      if (feedback) {
+        feedback.className = statusValue === 'ON_LEAVE' ? 'alert-box alert-warning' : 'alert-box alert-success';
+        feedback.style.display = 'block';
+        feedback.innerText = statusValue === 'ON_LEAVE'
+          ? `${data.message || 'Marked On Leave.'} Your scheduled classes for today are now flagged for substitute assignment.`
+          : (data.message || `Attendance marked as ${statusValue}.`);
+      }
+      await Promise.all([
+        loadMyTeacherAttendance(),
+        loadMyTeacherSchedule()
+      ]);
+    } else if (feedback) {
+      feedback.className = 'alert-box alert-danger';
+      feedback.style.display = 'block';
+      feedback.innerText = data.detail || `Could not update attendance (HTTP ${res.status}).`;
+    }
+  } catch (err) {
+    if (feedback) {
+      feedback.className = 'alert-box alert-danger';
+      feedback.style.display = 'block';
+      feedback.innerText = 'Network error: ' + (err.message || err);
+    }
+  } finally {
+    if (btnPresent) btnPresent.disabled = false;
+    if (btnLeave) btnLeave.disabled = false;
+  }
+}
+
+async function loadMyTeacherSchedule() {
+  const dayBadge = document.getElementById('teacher-schedule-day-badge');
+  const dutiesBox = document.getElementById('teacher-substitute-duties-box');
+  const regularBox = document.getElementById('teacher-regular-schedule-box');
+  if (!dutiesBox || !regularBox) return;
+
+  try {
+    const res = await fetch('/api/substitution/my-schedule', { headers: getTeacherRequestHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (dayBadge) dayBadge.innerText = `${data.day_of_week} • ${data.date}`;
+
+    const duties = data.substitute_duties || [];
+    if (duties.length > 0) {
+      dutiesBox.innerHTML = duties.map(d => `
+        <div class="alert-box alert-warning" style="margin-bottom: 0.5rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.6rem;">
+          <div>
+            <strong>SUBSTITUTE DUTY • ${d.period_number} (${d.start_time}-${d.end_time})</strong>:
+            Class ${d.student_class}-${d.section} &bull; ${d.subject_name}
+            <span style="font-size: 0.8rem;">(Covering for ${d.covering_for})</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="selectTeacherClass('${d.student_class}', '${d.section}', '${d.subject_name}')">
+            Take Attendance
+          </button>
+        </div>
+      `).join('');
+    } else {
+      dutiesBox.innerHTML = '<span style="font-size: 0.82rem; color: var(--text-muted);">No substitute duties assigned for today.</span>';
+    }
+
+    const regular = data.regular_slots || [];
+    if (regular.length > 0) {
+      regularBox.innerHTML = '<span style="font-size: 0.8rem; color: var(--text-muted); align-self: center; margin-right: 0.35rem;">Regular Timetable:</span>' +
+        regular.map(s => `
+          <span class="badge badge-muted" style="font-size: 0.76rem;">
+            ${s.period_number} (${s.start_time}): Class ${s.student_class}-${s.section} &bull; ${s.subject_name}
+          </span>
+        `).join('');
+    } else {
+      regularBox.innerHTML = '<span style="font-size: 0.8rem; color: var(--text-muted);">No regular timetable slots scheduled for today.</span>';
+    }
+  } catch (err) {
+    console.warn('Could not load teacher schedule:', err);
+  }
+}
+
 async function loadTeacherClasses() {
   const container = document.getElementById('teacher-class-cards-container');
   if (!container) return;
 
   document.getElementById('teacher-classes-view').style.display = 'block';
   document.getElementById('teacher-period-view').style.display = 'none';
+  const partView = document.getElementById('teacher-participation-view');
+  if (partView) partView.style.display = 'none';
 
   container.innerHTML = `
     <div style="grid-column: 1 / -1; text-align: center; color: var(--text-muted); padding: 3rem;">
@@ -1213,11 +1936,7 @@ async function loadTeacherClasses() {
   `;
 
   try {
-    const headers = { 'X-Role': 'teacher' };
-    if (currentTeacher && currentTeacher.user_id) {
-      headers['X-Teacher-Id'] = String(currentTeacher.user_id);
-      headers['X-Teacher-Username'] = currentTeacher.username;
-    }
+    const headers = getTeacherRequestHeaders();
 
     const res = await fetch('/api/teacher/my-classes', { headers });
     const data = await res.json();
@@ -1287,6 +2006,8 @@ function selectTeacherClass(studentClass, section, subjectName) {
 
   document.getElementById('teacher-classes-view').style.display = 'none';
   document.getElementById('teacher-period-view').style.display = 'block';
+  const partView = document.getElementById('teacher-participation-view');
+  if (partView) partView.style.display = 'none';
 
   loadTeacherPeriodRoster();
 }
@@ -1294,6 +2015,238 @@ function selectTeacherClass(studentClass, section, subjectName) {
 function backToTeacherClasses() {
   selectedTeacherClass = null;
   loadTeacherClasses();
+}
+
+// ==========================================
+// TEACHER: ACADEMIC PARTICIPATION & QUIZZES
+// ==========================================
+let quizQuestionCounter = 0;
+
+function openTeacherParticipationView() {
+  document.getElementById('teacher-classes-view').style.display = 'none';
+  document.getElementById('teacher-period-view').style.display = 'none';
+  const partView = document.getElementById('teacher-participation-view');
+  if (partView) partView.style.display = 'block';
+
+  const builder = document.getElementById('quiz-builder-questions');
+  if (builder && builder.children.length === 0) {
+    addQuizQuestionBlock();
+  }
+  loadTeacherParticipationSummary();
+  loadTeacherQuizAnalytics();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function addQuizQuestionBlock() {
+  const container = document.getElementById('quiz-builder-questions');
+  if (!container) return;
+  if (container.children.length >= 5) {
+    alert('Maximum 5 questions per quick comprehension quiz.');
+    return;
+  }
+  quizQuestionCounter += 1;
+  const qNum = container.children.length + 1;
+  const div = document.createElement('div');
+  div.className = 'quiz-builder-item';
+  div.style.cssText = 'padding: 0.85rem; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-subtle);';
+  div.innerHTML = `
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem;">
+      <strong style="font-size: 0.82rem;">Question ${qNum}</strong>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="removeQuizQuestionBlock(this)" style="padding: 0.15rem 0.45rem; font-size: 0.72rem;">Remove</button>
+    </div>
+    <input type="text" class="form-input qb-prompt" placeholder="Enter MCQ question..." required style="margin-bottom: 0.5rem;">
+    <div class="form-grid-2" style="gap: 0.45rem; margin-bottom: 0.45rem;">
+      <input type="text" class="form-input qb-opt-0" placeholder="Option A" required>
+      <input type="text" class="form-input qb-opt-1" placeholder="Option B" required>
+      <input type="text" class="form-input qb-opt-2" placeholder="Option C" required>
+      <input type="text" class="form-input qb-opt-3" placeholder="Option D" required>
+    </div>
+    <div style="display: flex; align-items: center; gap: 0.5rem;">
+      <label style="font-size: 0.78rem; font-weight: 600;">Correct Answer:</label>
+      <select class="form-select qb-correct" style="width: auto; padding: 0.25rem 0.6rem;">
+        <option value="0">Option A</option>
+        <option value="1">Option B</option>
+        <option value="2">Option C</option>
+        <option value="3">Option D</option>
+      </select>
+    </div>
+  `;
+  container.appendChild(div);
+}
+
+function removeQuizQuestionBlock(btn) {
+  const container = document.getElementById('quiz-builder-questions');
+  if (!container || container.children.length <= 1) {
+    alert('At least 1 question is required.');
+    return;
+  }
+  btn.closest('.quiz-builder-item').remove();
+}
+
+async function handlePublishTeacherQuiz(e) {
+  e.preventDefault();
+  const title = document.getElementById('quiz-title-input').value.trim();
+  const duration = Number(document.getElementById('quiz-duration-input').value || 15);
+  const resultBox = document.getElementById('quiz-publish-result');
+  const blocks = document.querySelectorAll('#quiz-builder-questions .quiz-builder-item');
+
+  const questions = [];
+  blocks.forEach((blk, idx) => {
+    questions.push({
+      id: idx + 1,
+      question: blk.querySelector('.qb-prompt').value.trim(),
+      options: [
+        blk.querySelector('.qb-opt-0').value.trim(),
+        blk.querySelector('.qb-opt-1').value.trim(),
+        blk.querySelector('.qb-opt-2').value.trim(),
+        blk.querySelector('.qb-opt-3').value.trim()
+      ],
+      correct_idx: Number(blk.querySelector('.qb-correct').value)
+    });
+  });
+
+  try {
+    const res = await fetch('/api/quiz/create', {
+      method: 'POST',
+      headers: getTeacherRequestHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ title, duration_minutes: duration, questions })
+    });
+    const data = await res.json();
+    if (resultBox) {
+      resultBox.style.display = 'block';
+      if (res.ok && data.status === 'published') {
+        resultBox.className = 'alert-box alert-success';
+        resultBox.innerHTML = `Published <strong>${data.title}</strong>! Share 6-Digit LAN PIN: <strong style="font-size: 1.1rem; font-family: monospace;">${data.active_pin}</strong>`;
+        loadTeacherQuizAnalytics();
+      } else {
+        resultBox.className = 'alert-box alert-danger';
+        resultBox.innerText = data.detail || 'Failed to publish quiz.';
+      }
+    }
+  } catch (err) {
+    alert('Network error: ' + err);
+  }
+}
+
+async function loadTeacherQuizAnalytics() {
+  const box = document.getElementById('teacher-quiz-analytics-box');
+  const listBox = document.getElementById('teacher-quiz-list-box');
+  if (!box) return;
+
+  try {
+    const [analyticsRes, listRes] = await Promise.all([
+      fetch('/api/quiz/active-analytics', { headers: getTeacherRequestHeaders() }),
+      fetch('/api/quiz/list', { headers: getTeacherRequestHeaders() })
+    ]);
+
+    if (analyticsRes.ok) {
+      const a = await analyticsRes.json();
+      if (!a.has_quiz) {
+        box.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85rem;">No quizzes published yet.</div>';
+      } else {
+        const statsHtml = (a.question_stats || []).map((q, i) => `
+          <div style="margin-top: 0.45rem; font-size: 0.8rem;">
+            <div style="display: flex; justify-content: space-between;">
+              <span>Q${i + 1}: ${q.question}</span>
+              <strong>${q.accuracy_pct}%</strong>
+            </div>
+            <div style="height: 6px; background: var(--bg-subtle); border-radius: 99px; overflow: hidden; margin-top: 0.2rem;">
+              <div style="height: 100%; width: ${q.accuracy_pct}%; background: var(--primary);"></div>
+            </div>
+          </div>
+        `).join('');
+
+        box.innerHTML = `
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.5rem;">
+            <strong>${a.title}</strong>
+            <span class="badge badge-primary">PIN: ${a.active_pin}</span>
+          </div>
+          <div style="font-size: 0.83rem; color: var(--text-secondary); margin-bottom: 0.6rem;">
+            Submissions: <strong>${a.total_submissions}</strong> &bull; Avg Comprehension: <strong>${a.average_score_pct}%</strong>
+          </div>
+          ${statsHtml}
+        `;
+      }
+    }
+
+    if (listRes && listRes.ok && listBox) {
+      const lData = await listRes.json();
+      const quizzes = lData.quizzes || [];
+      listBox.innerHTML = quizzes.slice(0, 5).map(q => `
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.79rem; padding: 0.4rem 0.6rem; border: 1px solid var(--border-color); border-radius: 8px;">
+          <span><strong>${q.title}</strong> (PIN: <code>${q.active_pin}</code> &bull; ${q.submissions} resp)</span>
+          <button type="button" class="btn btn-sm ${q.is_active ? 'btn-success' : 'btn-secondary'}" style="padding: 0.15rem 0.5rem; font-size: 0.72rem;" onclick="toggleTeacherQuizStatus(${q.quiz_id})">
+            ${q.is_active ? 'Active' : 'Closed'}
+          </button>
+        </div>
+      `).join('');
+    }
+  } catch (err) {
+    console.warn('Error loading quiz analytics:', err);
+  }
+}
+
+async function toggleTeacherQuizStatus(quizId) {
+  try {
+    const res = await fetch(`/api/quiz/${quizId}/toggle`, {
+      method: 'POST',
+      headers: getTeacherRequestHeaders()
+    });
+    if (res.ok) loadTeacherQuizAnalytics();
+  } catch (err) {}
+}
+
+async function loadTeacherParticipationSummary() {
+  const cls = document.getElementById('filter-part-class')?.value || '';
+  const sec = document.getElementById('filter-part-section')?.value || '';
+  const tbody = document.getElementById('teacher-participation-tbody');
+  if (!tbody) return;
+
+  let url = '/api/quiz/participation-summary?';
+  if (cls) url += `student_class=${encodeURIComponent(cls)}&`;
+  if (sec) url += `section=${encodeURIComponent(sec)}`;
+
+  try {
+    const res = await fetch(url, { headers: getTeacherRequestHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    const s = data.summary || {};
+
+    const idxEl = document.getElementById('part-stat-index');
+    const attEl = document.getElementById('part-stat-attendance');
+    const qzEl = document.getElementById('part-stat-quiz');
+    const rskEl = document.getElementById('part-stat-risk');
+    const bdgEl = document.getElementById('part-student-count-badge');
+    if (idxEl) idxEl.innerText = `${s.avg_participation_score || 0}%`;
+    if (attEl) attEl.innerText = `${s.avg_attendance_pct || 0}%`;
+    if (qzEl) qzEl.innerText = `${s.avg_quiz_score_pct || 0}%`;
+    if (rskEl) rskEl.innerText = s.at_risk_count || 0;
+    if (bdgEl) bdgEl.innerText = `${s.total_students || 0} Students`;
+
+    const students = data.students || [];
+    if (students.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 2rem;">No students match selected filter.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = students.map(st => {
+      const bandCls = st.band === 'EXCELLENT' ? 'badge-success' : (st.band === 'GOOD' ? 'badge-primary' : (st.band === 'MODERATE' ? 'badge-warning' : 'badge-danger'));
+      return `
+        <tr>
+          <td style="font-family: monospace; font-weight: 700;">${st.roll_no}</td>
+          <td><strong>${st.full_name}</strong></td>
+          <td>Class ${st.student_class}-${st.section}</td>
+          <td>${st.attendance_pct}% ${st.is_shortage ? '<span class="badge badge-danger" style="font-size: 0.66rem;">&lt;75%</span>' : ''}</td>
+          <td>${st.attention_score_pct}% <small style="color: var(--text-muted);">(${st.attention_alerts_count} alerts)</small></td>
+          <td>${st.avg_quiz_score_pct}% <small style="color: var(--text-muted);">(${st.quizzes_completed}/${st.total_quizzes})</small></td>
+          <td><strong>${st.participation_score}%</strong></td>
+          <td><span class="badge ${bandCls}">${st.band}</span></td>
+        </tr>
+      `;
+    }).join('');
+  } catch (err) {
+    console.error('Error loading participation summary:', err);
+  }
 }
 
 async function loadTeacherPeriodRoster() {
@@ -1813,6 +2766,181 @@ function playSuccessChime() {
   }
 }
 
+// ==========================================
+// STUDENT LAN PORTAL: QUIZ & PERSONAL PARTICIPATION
+// ==========================================
+async function handleStudentFetchQuiz(e) {
+  e.preventDefault();
+  const roll_no = document.getElementById('stu-quiz-roll').value.trim();
+  const pin = document.getElementById('stu-quiz-pin').value.trim();
+  const feedback = document.getElementById('student-quiz-feedback');
+  const container = document.getElementById('student-quiz-container');
+
+  if (feedback) feedback.style.display = 'none';
+  if (container) container.style.display = 'none';
+  if (quizTimerInterval) clearInterval(quizTimerInterval);
+
+  try {
+    const res = await fetch('/api/student/quiz/fetch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roll_no, pin })
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      if (feedback) {
+        feedback.className = 'alert-box alert-danger';
+        feedback.style.display = 'block';
+        feedback.innerText = data.detail || 'Could not load quiz.';
+      }
+      return;
+    }
+
+    if (data.already_submitted) {
+      if (feedback) {
+        feedback.className = 'alert-box alert-success';
+        feedback.style.display = 'block';
+        feedback.innerHTML = `Already submitted <strong>${data.title}</strong> &bull; Score: <strong>${data.score_pct}%</strong>`;
+      }
+      return;
+    }
+
+    currentStudentQuiz = { ...data, roll_no };
+    quizStartTime = Date.now();
+    const timerBadge = document.getElementById('student-quiz-timer-badge');
+    if (timerBadge) {
+      timerBadge.innerText = '0s';
+      quizTimerInterval = setInterval(() => {
+        const sec = Math.floor((Date.now() - quizStartTime) / 1000);
+        timerBadge.innerText = `${sec}s`;
+      }, 1000);
+    }
+
+    const qHtml = (data.questions || []).map((q, idx) => `
+      <div style="padding: 0.75rem; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 0.75rem;">
+        <div style="font-weight: 600; font-size: 0.88rem; margin-bottom: 0.45rem;">${idx + 1}. ${q.question}</div>
+        ${(q.options || []).map((opt, optIdx) => `
+          <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.84rem; margin-bottom: 0.25rem; cursor: pointer;">
+            <input type="radio" name="stu-q-${q.id}" value="${optIdx}" required>
+            <span>${opt}</span>
+          </label>
+        `).join('')}
+      </div>
+    `).join('');
+
+    if (container) {
+      container.style.display = 'block';
+      container.innerHTML = `
+        <div style="font-weight: 700; margin-bottom: 0.6rem;">${data.title} (${data.student_name})</div>
+        <form onsubmit="handleStudentSubmitQuiz(event)">
+          ${qHtml}
+          <button type="submit" class="btn btn-success btn-block">Submit Quiz Answers</button>
+        </form>
+      `;
+    }
+  } catch (err) {
+    if (feedback) {
+      feedback.className = 'alert-box alert-danger';
+      feedback.style.display = 'block';
+      feedback.innerText = 'Network error: ' + err;
+    }
+  }
+}
+
+async function handleStudentSubmitQuiz(e) {
+  e.preventDefault();
+  if (!currentStudentQuiz) return;
+  const feedback = document.getElementById('student-quiz-feedback');
+  const container = document.getElementById('student-quiz-container');
+  const answers = {};
+
+  (currentStudentQuiz.questions || []).forEach(q => {
+    const checked = document.querySelector(`input[name="stu-q-${q.id}"]:checked`);
+    if (checked) answers[String(q.id)] = Number(checked.value);
+  });
+
+  const elapsedSec = quizStartTime ? Math.round((Date.now() - quizStartTime) / 1000) : 0;
+  if (quizTimerInterval) clearInterval(quizTimerInterval);
+
+  try {
+    const res = await fetch('/api/student/quiz/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        quiz_id: currentStudentQuiz.quiz_id,
+        roll_no: currentStudentQuiz.roll_no,
+        answers,
+        completion_time_sec: elapsedSec
+      })
+    });
+    const data = await res.json();
+    if (res.ok && data.status === 'success') {
+      if (container) container.style.display = 'none';
+      if (feedback) {
+        feedback.className = 'alert-box alert-success';
+        feedback.style.display = 'block';
+        feedback.innerHTML = `Quiz Submitted! Score: <strong>${data.score_pct}%</strong> (${data.correct_count}/${data.total_questions} correct in ${data.completion_time_sec}s)`;
+      }
+      const partRoll = document.getElementById('stu-part-roll');
+      if (partRoll && !partRoll.value) partRoll.value = currentStudentQuiz.roll_no;
+      currentStudentQuiz = null;
+    } else if (feedback) {
+      feedback.className = 'alert-box alert-danger';
+      feedback.style.display = 'block';
+      feedback.innerText = data.detail || 'Submission failed.';
+    }
+  } catch (err) {
+    alert('Network error: ' + err);
+  }
+}
+
+async function handleStudentCheckParticipation(e) {
+  e.preventDefault();
+  const rollNo = document.getElementById('stu-part-roll').value.trim();
+  const box = document.getElementById('student-participation-result');
+  if (!rollNo || !box) return;
+
+  try {
+    const res = await fetch(`/api/student/my-participation?roll_no=${encodeURIComponent(rollNo)}`);
+    const data = await res.json();
+    if (!res.ok) {
+      box.innerHTML = `<div class="alert-box alert-danger">${data.detail || 'Student not found.'}</div>`;
+      return;
+    }
+    const bandCls = data.band === 'EXCELLENT' ? 'badge-success' : (data.band === 'GOOD' ? 'badge-primary' : (data.band === 'MODERATE' ? 'badge-warning' : 'badge-danger'));
+    const historyHtml = (data.quiz_history || []).length > 0
+      ? data.quiz_history.map(q => `<div style="font-size: 0.78rem; padding: 0.3rem 0; border-bottom: 1px solid var(--border-color);">${q.title}: <strong>${q.score_pct}%</strong></div>`).join('')
+      : '<div style="font-size: 0.78rem; color: var(--text-muted);">No quizzes completed yet.</div>';
+
+    box.innerHTML = `
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem;">
+        <strong>${data.full_name} (${data.roll_no})</strong>
+        <span class="badge ${bandCls}">${data.band} (${data.participation_score}%)</span>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-bottom: 0.75rem;">
+        <div style="padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 8px; text-align: center;">
+          <div style="font-size: 0.72rem; color: var(--text-muted);">Attendance</div>
+          <strong>${data.attendance_pct}%</strong>
+        </div>
+        <div style="padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 8px; text-align: center;">
+          <div style="font-size: 0.72rem; color: var(--text-muted);">Attention</div>
+          <strong>${data.attention_score_pct}%</strong>
+        </div>
+        <div style="padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 8px; text-align: center;">
+          <div style="font-size: 0.72rem; color: var(--text-muted);">Quiz Avg</div>
+          <strong>${data.avg_quiz_score_pct}%</strong>
+        </div>
+      </div>
+      ${data.is_shortage ? '<div class="alert-box alert-danger" style="margin-bottom: 0.6rem;">Attendance Shortage Warning: Below 75%</div>' : ''}
+      <div style="font-weight: 600; font-size: 0.8rem; margin-bottom: 0.3rem;">Quiz History</div>
+      ${historyHtml}
+    `;
+  } catch (err) {
+    box.innerHTML = `<div class="alert-box alert-danger">Network error: ${err}</div>`;
+  }
+}
+
 
 // ==========================================================================
 // STUDENT ENGAGEMENT CHECKER & 30-SEAT PIXEL GRID CONTROLLER
@@ -1829,6 +2957,9 @@ let engagementUseWebcam = true;
 let engagementSimYaw = 0.0;
 let lastAlertIds = new Set();
 let audioCtx = null;
+let objectScanInterval = null;
+let latestEngagementTelemetry = null;
+let latestObjectDetections = [];
 
 // Synthesize alert sound offline using Web Audio API
 function playAlertChime(level) {
@@ -1945,14 +3076,23 @@ async function openEngagementMonitor(studentClass, section, subjectName) {
     document.getElementById('monitor-session-id').innerText = `Session #${data.session_id}`;
     engagementGridBounds = data.grid_bounds || [];
 
+    const objBadge = document.getElementById('monitor-object-detector-badge');
+    if (objBadge) {
+      objBadge.className = data.object_detector_ready ? 'badge badge-success' : 'badge badge-warning';
+      objBadge.innerText = data.object_detector_ready ? 'Phone AI: YOLOv8n Ready' : 'Phone AI: Standby';
+      objBadge.title = data.object_detector_status || '';
+    }
+    loadSessionObjectAlerts(data.session_id);
+
     // Render initial attendance roster
     renderAttendanceSummary(data.attendance_summary);
 
     // Launch camera
     await startEngagementCamera();
 
-    // Start 4 FPS (250ms) processing loop
+    // Start 5s engagement capture loop + fast 800ms live phone scan loop
     startEngagementCaptureLoop();
+    startObjectScanLoop();
 
   } catch (e) {
     console.error("Failed to start engagement session:", e);
@@ -2103,6 +3243,8 @@ function startEngagementCaptureLoop() {
 
       if (res.ok) {
         const telemetry = await res.json();
+        latestEngagementTelemetry = telemetry;
+        latestObjectDetections = telemetry.object_detections || [];
         updateEngagementDashboard(telemetry);
         draw4QuadrantOverlay(telemetry);
         update4QuadrantBoard(telemetry);
@@ -2220,6 +3362,34 @@ function draw4QuadrantOverlay(telemetry) {
       ctx.fillText(tagText, box[0] + 6, Math.max(14, box[1] - 5));
     }
   }
+
+  // 4. Draw Detected Prohibited Objects (e.g. Mobile Phones)
+  const objDetections = (telemetry && telemetry.object_detections !== undefined)
+    ? telemetry.object_detections
+    : latestObjectDetections;
+  if (objDetections) {
+    for (let obj of objDetections) {
+      const box = obj.bbox;
+      if (!box || box.length < 4) continue;
+
+      const bw = box[2] - box[0];
+      const bh = box[3] - box[1];
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 3;
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.20)';
+      ctx.fillRect(box[0], box[1], bw, bh);
+      ctx.strokeRect(box[0], box[1], bw, bh);
+
+      const pct = Math.round((obj.confidence || 0) * 100);
+      const labelText = `📱 ${(obj.label || 'cell phone').toUpperCase()} (${pct}%)`;
+      ctx.font = 'bold 11px Plus Jakarta Sans, sans-serif';
+      const tw = ctx.measureText(labelText).width;
+      ctx.fillStyle = 'rgba(217, 119, 6, 0.95)';
+      ctx.fillRect(box[0], Math.max(0, box[1] - 20), tw + 12, 20);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(labelText, box[0] + 6, Math.max(14, box[1] - 5));
+    }
+  }
 }
 
 function update4QuadrantBoard(telemetry) {
@@ -2324,6 +3494,16 @@ function updateEngagementDashboard(telemetry) {
   if (notEngEl) notEngEl.innerText = telemetry.not_engaged_count || 0;
   if (provEl) provEl.innerText = telemetry.provisional_present_count || telemetry.total_students || 0;
 
+  const phoneCountEl = document.getElementById('monitor-phone-count');
+  if (phoneCountEl) {
+    phoneCountEl.innerText = telemetry.phone_detections_count || (telemetry.recent_object_alerts ? telemetry.recent_object_alerts.length : 0);
+  }
+  const objBadge = document.getElementById('monitor-object-detector-badge');
+  if (objBadge && typeof telemetry.object_detector_ready === 'boolean') {
+    objBadge.className = telemetry.object_detector_ready ? 'badge badge-success' : 'badge badge-warning';
+    objBadge.innerText = telemetry.object_detector_ready ? 'Phone AI: YOLOv8n Ready' : 'Phone AI: Standby';
+  }
+
   // Update 30-Seat Grid if present
   if (telemetry.cells) {
     for (let c of telemetry.cells) {
@@ -2382,6 +3562,99 @@ function updateEngagementDashboard(telemetry) {
 
   // Render Alert Feed
   renderAlertFeed(telemetry.recent_alerts);
+  if (telemetry.recent_object_alerts) {
+    renderObjectAlertsFeed(telemetry.recent_object_alerts);
+  }
+  if (telemetry.new_object_alerts && telemetry.new_object_alerts.length > 0) {
+    playAlertChime('NOT_ENGAGED');
+  }
+}
+
+async function loadSessionObjectAlerts(sessionId) {
+  if (!sessionId) return;
+  try {
+    const res = await fetch(`/api/engagement/objects/alerts?session_id=${encodeURIComponent(sessionId)}&limit=20`);
+    if (!res.ok) return;
+    const data = await res.json();
+    renderObjectAlertsFeed(data.alerts || []);
+  } catch (err) {
+    console.warn('Could not load object alerts:', err);
+  }
+}
+
+function renderObjectAlertsFeed(alerts) {
+  const container = document.getElementById('object-alerts-feed');
+  const badge = document.getElementById('sidebar-phone-badge');
+  const phoneCountEl = document.getElementById('monitor-phone-count');
+  if (badge) badge.innerText = `${(alerts || []).length} Detected`;
+  if (phoneCountEl) phoneCountEl.innerText = (alerts || []).length;
+  if (!container) return;
+
+  if (!alerts || alerts.length === 0) {
+    container.innerHTML = `
+      <div style="text-align: center; color: var(--text-muted); font-size: 0.82rem; padding: 1.5rem 0.5rem;">
+        No mobile phones detected in classroom zones.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = alerts.map(a => {
+    const pct = Math.round((a.confidence || 0) * 100);
+    const ackHtml = a.teacher_acknowledged
+      ? '<span class="badge badge-success" style="font-size: 0.66rem;">Acknowledged</span>'
+      : (a.detection_id ? `<button class="btn btn-secondary btn-sm" style="padding: 0.18rem 0.5rem; font-size: 0.7rem;" onclick="acknowledgeObjectAlert(${a.detection_id})">Acknowledge</button>` : '');
+    return `
+      <div class="alert-feed-item alert-amber">
+        <div class="alert-item-top">
+          <span class="badge badge-warning" style="font-size: 0.68rem; padding: 0.2rem 0.5rem;">📱 ${(a.object_label || 'cell phone').toUpperCase()} (${pct}%)</span>
+          <span class="alert-time">${a.timestamp || ''}</span>
+        </div>
+        <div class="alert-message" style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.35rem;">
+          <span>Zone: <strong>${a.seat_zone || 'Classroom'}</strong></span>
+          ${ackHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function acknowledgeObjectAlert(detectionId) {
+  try {
+    const res = await fetch(`/api/engagement/objects/alerts/${detectionId}/acknowledge`, {
+      method: 'POST',
+      headers: getTeacherRequestHeaders()
+    });
+    if (res.ok && activeEngagementSessionId) {
+      loadSessionObjectAlerts(activeEngagementSessionId);
+    }
+  } catch (err) {
+    console.warn('Error acknowledging object alert:', err);
+  }
+}
+
+async function simulatePhoneDetection() {
+  if (!activeEngagementSessionId) {
+    alert('Start a live monitoring session first.');
+    return;
+  }
+  try {
+    const res = await fetch('/api/engagement/objects/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: activeEngagementSessionId })
+    });
+    if (res.ok) {
+      const telemetry = await res.json();
+      updateEngagementDashboard(telemetry);
+      draw4QuadrantOverlay(telemetry);
+      if (telemetry.notification) {
+        showCycleNotification(telemetry.notification);
+      }
+    }
+  } catch (err) {
+    console.error('Simulate phone detection failed:', err);
+  }
 }
 
 function renderAlertFeed(alerts) {
@@ -2484,11 +3757,77 @@ async function verifyProvisionalAttendance() {
 }
 
 
+function startObjectScanLoop() {
+  if (objectScanInterval) clearInterval(objectScanInterval);
+
+  const video = document.getElementById('engagement-video');
+  const offscreen = document.createElement('canvas');
+  offscreen.width = 960;
+  offscreen.height = 540;
+  const offCtx = offscreen.getContext('2d');
+  let isObjectScanInFlight = false;
+
+  objectScanInterval = setInterval(async () => {
+    if (!activeEngagementSessionId || !engagementUseWebcam || !video || video.readyState < 2) {
+      return;
+    }
+    if (isObjectScanInFlight) return;
+    isObjectScanInFlight = true;
+
+    try {
+      offCtx.drawImage(video, 0, 0, 960, 540);
+      let frameBase64 = offscreen.toDataURL('image/jpeg', 0.60);
+      offCtx.clearRect(0, 0, 960, 540);
+
+      const res = await fetch('/api/engagement/objects/scan-frame', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session_id: activeEngagementSessionId,
+          frame_base64: frameBase64,
+          student_class: activeEngagementClass,
+          section: activeEngagementSection
+        })
+      });
+      frameBase64 = null;
+
+      if (res.ok) {
+        const data = await res.json();
+        latestObjectDetections = data.object_detections || [];
+        const baseTelemetry = latestEngagementTelemetry ? { ...latestEngagementTelemetry } : {};
+        baseTelemetry.object_detections = latestObjectDetections;
+        draw4QuadrantOverlay(baseTelemetry);
+
+        const phoneCountEl = document.getElementById('monitor-phone-count');
+        if (phoneCountEl) {
+          phoneCountEl.innerText = data.phone_detections_count || (data.recent_object_alerts ? data.recent_object_alerts.length : 0);
+        }
+        if (data.recent_object_alerts) {
+          renderObjectAlertsFeed(data.recent_object_alerts);
+        }
+        if (data.new_object_alerts && data.new_object_alerts.length > 0) {
+          playAlertChime('NOT_ENGAGED');
+        }
+      }
+    } catch (err) {
+      console.warn('Fast object scan error:', err);
+    } finally {
+      isObjectScanInFlight = false;
+    }
+  }, 800);
+}
+
 async function stopEngagementMonitoring() {
   if (engagementCaptureInterval) {
     clearInterval(engagementCaptureInterval);
     engagementCaptureInterval = null;
   }
+  if (objectScanInterval) {
+    clearInterval(objectScanInterval);
+    objectScanInterval = null;
+  }
+  latestEngagementTelemetry = null;
+  latestObjectDetections = [];
   if (engagementMediaStream) {
     engagementMediaStream.getTracks().forEach(t => t.stop());
     engagementMediaStream = null;

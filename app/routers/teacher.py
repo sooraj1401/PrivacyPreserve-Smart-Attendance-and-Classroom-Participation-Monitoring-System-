@@ -14,7 +14,13 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database.connection import get_db, SessionLocal
-from app.database.models import User, Student, ClassSession, AttendanceRecord, DailyAttendance, AttentionAlert, TeacherClassAssignment
+from app.database.models import User, Student, ClassSession, AttendanceRecord, DailyAttendance, AttentionAlert, TeacherClassAssignment, TeacherAttendance
+from app.database.crud import (
+    normalize_attendance_date,
+    serialize_teacher_attendance,
+    upsert_teacher_attendance,
+    get_teacher_attendance_history
+)
 from app.auth.security import get_password_hash, verify_password, create_access_token
 from app.auth.rbac import require_roles, log_audit_event
 from app.vision.edge_pipeline import EdgeClassroomPipeline
@@ -787,3 +793,77 @@ def bulk_verify_period(
         reason=f"Period {session.period_number} attendance verified for Class {session.student_class}-{session.section} ({payload.action})"
     )
     return {"status": "success", "updated_count": updated_count, "action": payload.action}
+
+
+# ==========================================
+# TEACHER DAILY ATTENDANCE & ABSENCE MARKING
+# ==========================================
+
+class TeacherMarkAttendanceRequest(BaseModel):
+    status: str  # 'PRESENT', 'ABSENT', 'ON_LEAVE'
+    attendance_date: Optional[str] = None
+    reason: Optional[str] = None
+
+
+@router.get("/my-attendance")
+def get_my_teacher_attendance(
+    attendance_date: Optional[str] = Query(None),
+    current_user: User = Depends(require_roles(["teacher", "admin"])),
+    db: Session = Depends(get_db)
+):
+    """Returns the signed-in teacher's attendance status for a date and recent 7-day history."""
+    try:
+        date_str = normalize_attendance_date(attendance_date)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid attendance_date format. Use YYYY-MM-DD.")
+
+    record = db.query(TeacherAttendance).filter(
+        TeacherAttendance.teacher_id == current_user.user_id,
+        TeacherAttendance.attendance_date == date_str
+    ).first()
+
+    return {
+        "teacher": {
+            "user_id": current_user.user_id,
+            "username": current_user.username,
+            "full_name": current_user.full_name,
+            "identifier": current_user.identifier or current_user.username
+        },
+        "today": serialize_teacher_attendance(record, date_str),
+        "history": get_teacher_attendance_history(db, current_user.user_id, limit=7)
+    }
+
+
+@router.post("/mark-attendance")
+def mark_my_teacher_attendance(
+    payload: TeacherMarkAttendanceRequest,
+    current_user: User = Depends(require_roles(["teacher", "admin"])),
+    db: Session = Depends(get_db)
+):
+    """Allows a teacher to check in (PRESENT) or mark themselves ABSENT / ON_LEAVE."""
+    try:
+        record = upsert_teacher_attendance(
+            db=db,
+            teacher_id=current_user.user_id,
+            status_value=payload.status,
+            attendance_date=payload.attendance_date,
+            marked_by=current_user.user_id,
+            reason=payload.reason
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    log_audit_event(
+        db=db,
+        actor_id=str(current_user.user_id),
+        role=current_user.role,
+        action_type="TEACHER_ATTENDANCE_MARKED",
+        target_resource=f"TEACHER:{current_user.user_id}:{record.attendance_date}",
+        reason=f"{current_user.full_name} marked {record.status}" + (f" ({record.reason})" if record.reason else "")
+    )
+
+    return {
+        "status": "success",
+        "attendance": serialize_teacher_attendance(record, record.attendance_date),
+        "message": f"Teacher attendance marked as {record.status} for {record.attendance_date}."
+    }

@@ -4,6 +4,7 @@ Enforces 100% offline edge execution, Core i3 hardware ceilings, and zero raw-me
 """
 
 from pathlib import Path
+from typing import Dict
 from pydantic_settings import BaseSettings
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -27,8 +28,14 @@ class SystemSettings(BaseSettings):
     # Vision Pipeline & Biometrics
     SCRFD_MODEL_PATH: Path = BASE_DIR / "models_onnx" / "scrfd_500m_bnkps.onnx"
     MBF_MODEL_PATH: Path = BASE_DIR / "models_onnx" / "mobilefacenet.onnx"
+    OBJECT_MODEL_PATH: Path = BASE_DIR / "models_pt" / "yolov8n.pt"
     DETECTION_CONF_THRESH: float = 0.50
     NMS_IOU_THRESH: float = 0.40
+    OBJECT_DETECTION_CONF_THRESH: float = 0.40  # Only detect mobile phones strictly above 80% confidence
+    OBJECT_NMS_IOU_THRESH: float = 0.45
+    OBJECT_IMGSZ: int = 480  # Balanced CPU speed (~35ms) and small-phone recall
+    OBJECT_ALERT_COOLDOWN_SEC: float = 5.0  # Deduplicate repeated DB alerts per quadrant within 5s
+    TARGET_OBJECT_CLASS_IDS: Dict[int, str] = {67: "cell phone"}  # COCO class 67 = cell phone
     COSINE_SIMILARITY_THRESH: float = 0.65
     CONSECUTIVE_MATCH_REQUIRED: int = 3  # Must match 3 times to mark PROVISIONAL_PRESENT
     EMBEDDING_DIM: int = 512
@@ -64,3 +71,4 @@ settings = SystemSettings()
 # Ensure required directories exist
 settings.STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 (BASE_DIR / "models_onnx").mkdir(parents=True, exist_ok=True)
+(BASE_DIR / "models_pt").mkdir(parents=True, exist_ok=True)

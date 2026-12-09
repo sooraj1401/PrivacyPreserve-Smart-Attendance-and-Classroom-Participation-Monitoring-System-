@@ -14,9 +14,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import init_db, SessionLocal
-from app.database.models import User, Student
+from app.database.models import User, Student, TeacherClassAssignment, TeacherSubjectSkill, TimetableSlot
 from app.auth.security import get_password_hash
-from app.routers import auth_router, admin_router, teacher_router, quiz_router, student_router, live_session_router
+from app.routers import auth_router, admin_router, teacher_router, quiz_router, student_router, live_session_router, substitution_router
 from app.routers.teacher import active_edge_pipeline
 
 app = FastAPI(
@@ -41,6 +41,7 @@ app.include_router(teacher_router)
 app.include_router(quiz_router)
 app.include_router(student_router)
 app.include_router(live_session_router)
+app.include_router(substitution_router)
 
 # Static files directory
 STATIC_DIR = settings.BASE_DIR / "app" / "static"
@@ -149,6 +150,88 @@ def seed_default_accounts():
                 db.add(asgn)
             db.commit()
 
+        # Seed sample co-teachers & weekly timetable if not yet populated
+        if db.query(User).filter(User.role == "teacher").count() <= 1:
+            sample_faculty = [
+                (
+                    "teacher2",
+                    "Prof. Elena Brooks",
+                    "FAC-790",
+                    [("10", "B", "Physics"), ("11", "A", "Mathematics")],
+                    [("Mathematics", "PRIMARY"), ("Physics", "PRIMARY")],
+                ),
+                (
+                    "teacher3",
+                    "Mr. David Chen",
+                    "FAC-791",
+                    [("9", "A", "Computer Science"), ("10", "A", "General Science")],
+                    [("General Science", "PRIMARY"), ("Computer Science", "PRIMARY"), ("Mathematics", "SECONDARY")],
+                ),
+            ]
+            for uname, fname, ident, cls_list, skill_list in sample_faculty:
+                if not db.query(User).filter(User.username == uname).first():
+                    fac = User(
+                        username=uname,
+                        password_hash=get_password_hash("1234"),
+                        role="teacher",
+                        full_name=fname,
+                        identifier=ident,
+                    )
+                    db.add(fac)
+                    db.commit()
+                    db.refresh(fac)
+                    for c, s, sub in cls_list:
+                        db.add(TeacherClassAssignment(
+                            teacher_id=fac.user_id,
+                            student_class=c,
+                            section=s,
+                            subject_name=sub,
+                        ))
+                    for sub, lvl in skill_list:
+                        db.add(TeacherSubjectSkill(
+                            teacher_id=fac.user_id,
+                            subject_name=sub,
+                            proficiency_level=lvl,
+                        ))
+                    db.commit()
+
+        if db.query(TimetableSlot).count() == 0:
+            all_teachers = {u.username: u for u in db.query(User).filter(User.role == "teacher").all()}
+            t1 = all_teachers.get("teacher")
+            t2 = all_teachers.get("teacher2") or t1
+            t3 = all_teachers.get("teacher3") or t1
+            if t1:
+                from app.services.substitution_engine import DEFAULT_PERIOD_TIMES, VALID_DAYS
+                for day in VALID_DAYS:
+                    day_plan = [
+                        ("Period 1", "10", "A", "Mathematics", t1.user_id, "Room 101"),
+                        ("Period 2", "10", "B", "Mathematics", t1.user_id, "Room 102"),
+                        ("Period 3", "9", "A", "General Science", t1.user_id, "Lab 1"),
+                        ("Period 1", "11", "A", "Physics", t2.user_id, "Room 201"),
+                        ("Period 3", "10", "B", "Physics", t2.user_id, "Room 102"),
+                        ("Period 2", "9", "A", "Computer Science", t3.user_id, "CS Lab"),
+                    ]
+                    seen_teacher_period = set()
+                    seen_class_period = set()
+                    for p, c, s, sub, tid, rm in day_plan:
+                        if (day, p, tid) in seen_teacher_period or (day, p, c, s) in seen_class_period:
+                            continue
+                        seen_teacher_period.add((day, p, tid))
+                        seen_class_period.add((day, p, c, s))
+                        st_t, en_t = DEFAULT_PERIOD_TIMES.get(p, ("08:30", "09:15"))
+                        db.add(TimetableSlot(
+                            day_of_week=day,
+                            period_number=p,
+                            start_time=st_t,
+                            end_time=en_t,
+                            student_class=c,
+                            section=s,
+                            subject_name=sub,
+                            teacher_id=tid,
+                            room_number=rm,
+                        ))
+                db.commit()
+
         # Seed sample classroom students (up to 30) for simulation and testing
         existing_students = db.query(Student).count()
         if existing_students == 0:
@@ -247,6 +330,11 @@ async def on_startup():
     init_db()
     print("[Startup] Seeding default accounts and roster...")
     seed_default_accounts()
+    try:
+        from app.vision.object_detector import get_shared_object_detector
+        get_shared_object_detector()
+    except Exception as exc:
+        print(f"[Startup] Object detector pre-warm skipped: {exc}")
     print("[Startup] Edge AI Classroom Monitoring System is online and ready.")
 
 # Serve Front-End SPA Dashboard

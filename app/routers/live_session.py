@@ -19,7 +19,7 @@ from app.config import settings
 from app.database.connection import get_db, SessionLocal
 from app.database import crud
 from app.database.models import User, ClassSession, Student
-from app.auth.rbac import require_roles
+from app.auth.rbac import require_roles, log_audit_event
 from app.vision.grid_engagement_engine import ClassroomGridEngagementEngine
 
 router = APIRouter(prefix="/api/engagement", tags=["Classroom Engagement & Attention"])
@@ -118,7 +118,9 @@ def start_engagement_session(
         "total_cells": engine.TOTAL_CELLS,
         "grid_bounds": grid_bounds,
         "calibration": engine.get_calibration_dict(),
-        "attendance_summary": att_summary
+        "attendance_summary": att_summary,
+        "object_detector_ready": bool(engine.object_detector and engine.object_detector.model_loaded),
+        "object_detector_status": engine.object_detector.status_message if engine.object_detector else "Standby"
     }
 
 
@@ -143,6 +145,21 @@ def stop_engagement_session(
     }
 
 
+def _decode_base64_frame(frame_base64: str) -> np.ndarray:
+    """Decode a base64 JPEG/PNG frame strictly into volatile RAM."""
+    try:
+        raw_b64 = frame_base64.split(",", 1)[1] if "," in frame_base64 else frame_base64
+        img_bytes = base64.b64decode(raw_b64)
+        nparr = np.frombuffer(img_bytes, np.uint8)
+        frame_bgr = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid base64 frame: {e}")
+
+    if frame_bgr is None:
+        raise HTTPException(status_code=400, detail="Failed to decode image frame")
+    return frame_bgr
+
+
 @router.post("/session/frame")
 def process_client_frame(
     payload: ProcessFrameRequest,
@@ -161,20 +178,7 @@ def process_client_frame(
         active_engines[payload.session_id] = ClassroomGridEngagementEngine(dt=0.25)
 
     engine = active_engines[payload.session_id]
-
-    # Decode base64 frame in RAM
-    try:
-        raw_b64 = payload.frame_base64
-        if "," in raw_b64:
-            raw_b64 = raw_b64.split(",", 1)[1]
-        img_bytes = base64.b64decode(raw_b64)
-        nparr = np.frombuffer(img_bytes, np.uint8)
-        frame_bgr = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid base64 frame: {e}")
-
-    if frame_bgr is None:
-        raise HTTPException(status_code=400, detail="Failed to decode image frame")
+    frame_bgr = _decode_base64_frame(payload.frame_base64)
 
     # Process frame through 30-cell engine
     telemetry = engine.process_frame(
@@ -282,13 +286,133 @@ def get_session_telemetry(
             }
 
     alerts_db = crud.get_session_alerts(db, session_id, limit=20)
+    object_alerts_db = crud.get_object_detection_alerts(db, session_id=session_id, limit=20)
     attendance = crud.get_session_attendance_summary(db, session_id)
 
     return {
         "telemetry": telemetry,
         "db_alerts": alerts_db,
+        "object_alerts": object_alerts_db,
         "attendance": attendance
     }
+
+
+class SimulatePhoneRequest(BaseModel):
+    session_id: int
+    quadrant_id: Optional[str] = None  # Q1..Q4 optional override
+
+
+@router.get("/objects/alerts")
+def list_object_detection_alerts(
+    session_id: Optional[int] = None,
+    limit: int = 50,
+    unacknowledged_only: bool = False,
+    db: Session = Depends(get_db),
+):
+    """Returns persisted mobile phone / classroom object detection records."""
+    alerts = crud.get_object_detection_alerts(
+        db=db,
+        session_id=session_id,
+        limit=limit,
+        unacknowledged_only=unacknowledged_only,
+    )
+    return {"status": "success", "total": len(alerts), "alerts": alerts}
+
+
+@router.post("/objects/alerts/{detection_id}/acknowledge")
+def acknowledge_object_detection(
+    detection_id: int,
+    current_user: User = Depends(require_roles(["teacher", "admin"])),
+    db: Session = Depends(get_db),
+):
+    """Acknowledge a mobile phone detection alert."""
+    alert = crud.acknowledge_object_alert(db, detection_id)
+    if not alert:
+        raise HTTPException(status_code=404, detail="Object detection alert not found.")
+
+    log_audit_event(
+        db=db,
+        actor_id=str(current_user.user_id),
+        role=current_user.role,
+        action_type="ACKNOWLEDGE_OBJECT_ALERT",
+        target_resource=f"OBJECT_ALERT:{detection_id}",
+        reason=f"Acknowledged {alert.object_label} detection in {alert.seat_zone}",
+    )
+    return {"status": "success", "detection_id": detection_id, "teacher_acknowledged": True}
+
+
+@router.post("/objects/simulate")
+def simulate_phone_detection(
+    payload: SimulatePhoneRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Runs a simulated mobile phone detection through the active ClassroomGridEngagementEngine
+    for demonstration/testing when offline or without a physical phone in view.
+    """
+    import random
+
+    session = crud.get_session_by_id(db, payload.session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Class session not found.")
+
+    if payload.session_id not in active_engines:
+        active_engines[payload.session_id] = ClassroomGridEngagementEngine(dt=0.25)
+
+    engine = active_engines[payload.session_id]
+    quad_boxes = {
+        "Q1": [190.0, 110.0, 245.0, 195.0],
+        "Q2": [670.0, 115.0, 725.0, 200.0],
+        "Q3": [210.0, 340.0, 265.0, 425.0],
+        "Q4": [685.0, 350.0, 740.0, 435.0],
+    }
+    q_choice = payload.quadrant_id if payload.quadrant_id in quad_boxes else random.choice(list(quad_boxes.keys()))
+    mock_obj = [{
+        "class_id": 67,
+        "label": "cell phone",
+        "confidence": round(random.uniform(0.84, 0.96), 3),
+        "bbox": quad_boxes[q_choice],
+    }]
+
+    blank = np.zeros((540, 960, 3), dtype=np.uint8)
+    telemetry = engine.process_frame(
+        frame_bgr=blank,
+        session_id=payload.session_id,
+        student_class=session.student_class or "10",
+        section=session.section or "A",
+        mock_detections=[],
+        mock_object_detections=mock_obj,
+    )
+    latest_session_telemetry[payload.session_id] = telemetry
+    return telemetry
+
+
+@router.post("/objects/scan-frame")
+def fast_scan_objects_frame(
+    payload: ProcessFrameRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Fast ~35ms mobile-phone-only scan endpoint called every ~1s while live webcam is open,
+    so phone detections appear almost immediately without waiting for the 5s engagement cycle.
+    """
+    session = crud.get_session_by_id(db, payload.session_id)
+    if not session or session.session_status != "ACTIVE":
+        raise HTTPException(status_code=400, detail="Session is not active")
+
+    if payload.session_id not in active_engines:
+        active_engines[payload.session_id] = ClassroomGridEngagementEngine(dt=0.25)
+
+    engine = active_engines[payload.session_id]
+    frame_bgr = _decode_base64_frame(payload.frame_base64)
+    result = engine.scan_objects_only(frame_bgr=frame_bgr, session_id=payload.session_id)
+
+    if payload.session_id in latest_session_telemetry:
+        latest_session_telemetry[payload.session_id]["object_detections"] = result["object_detections"]
+        latest_session_telemetry[payload.session_id]["recent_object_alerts"] = result["recent_object_alerts"]
+        latest_session_telemetry[payload.session_id]["phone_detections_count"] = result["phone_detections_count"]
+
+    return result
 
 
 @router.websocket("/ws/{session_id}")

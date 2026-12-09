@@ -25,6 +25,14 @@ class User(Base):
     attendance_overrides = relationship("AttendanceRecord", back_populates="verifier")
     quizzes = relationship("Questionnaire", back_populates="creator")
     assigned_classes = relationship("TeacherClassAssignment", back_populates="teacher", cascade="all, delete-orphan")
+    teacher_attendances = relationship(
+        "TeacherAttendance",
+        foreign_keys="[TeacherAttendance.teacher_id]",
+        back_populates="teacher",
+        cascade="all, delete-orphan"
+    )
+    subject_skills = relationship("TeacherSubjectSkill", back_populates="teacher", cascade="all, delete-orphan")
+    timetable_slots = relationship("TimetableSlot", back_populates="teacher", cascade="all, delete-orphan")
 
 class TeacherClassAssignment(Base):
     """Classes, sections, and subjects assigned to a teacher."""
@@ -92,6 +100,7 @@ class ClassSession(Base):
 
     attendance_records = relationship("AttendanceRecord", back_populates="session", cascade="all, delete-orphan")
     attention_alerts = relationship("AttentionAlert", back_populates="session", cascade="all, delete-orphan")
+    object_alerts = relationship("ObjectDetectionAlert", back_populates="session", cascade="all, delete-orphan")
     questionnaires = relationship("Questionnaire", back_populates="session", cascade="all, delete-orphan")
 
 class DailyAttendance(Base):
@@ -109,6 +118,85 @@ class DailyAttendance(Base):
     status = Column(String(20), default="PRESENT", nullable=False)
 
     student = relationship("Student", back_populates="daily_attendances")
+
+class TeacherAttendance(Base):
+    """Daily Teacher Attendance & Absence / Leave status (feeds Substitution Engine)."""
+    __tablename__ = "teacher_attendance"
+    __table_args__ = (
+        UniqueConstraint("teacher_id", "attendance_date", name="uq_teacher_daily_attendance"),
+    )
+
+    record_id = Column(Integer, primary_key=True, index=True)
+    teacher_id = Column(Integer, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False, index=True)
+    attendance_date = Column(String(10), nullable=False, index=True)  # YYYY-MM-DD
+    status = Column(String(20), default="PRESENT", nullable=False)  # PRESENT, ABSENT, ON_LEAVE
+    check_in_time = Column(DateTime, nullable=True)
+    marked_by = Column(Integer, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True)
+    reason = Column(String(255), nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    teacher = relationship("User", foreign_keys=[teacher_id], back_populates="teacher_attendances")
+    marker = relationship("User", foreign_keys=[marked_by])
+
+class TeacherSubjectSkill(Base):
+    """Explicit subject qualifications/knowledge for a teacher used by the Substitution Engine."""
+    __tablename__ = "teacher_subject_skills"
+    __table_args__ = (
+        UniqueConstraint("teacher_id", "subject_name", name="uq_teacher_subject_skill"),
+    )
+
+    skill_id = Column(Integer, primary_key=True, index=True)
+    teacher_id = Column(Integer, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False, index=True)
+    subject_name = Column(String(100), nullable=False)
+    proficiency_level = Column(String(20), default="PRIMARY", nullable=False)  # PRIMARY, SECONDARY
+
+    teacher = relationship("User", back_populates="subject_skills")
+
+class TimetableSlot(Base):
+    """Weekly school timetable period slot with conflict-prevention unique constraints."""
+    __tablename__ = "timetable_slots"
+    __table_args__ = (
+        UniqueConstraint("day_of_week", "period_number", "student_class", "section", name="uq_timetable_class_period"),
+        UniqueConstraint("day_of_week", "period_number", "teacher_id", name="uq_timetable_teacher_period"),
+    )
+
+    slot_id = Column(Integer, primary_key=True, index=True)
+    day_of_week = Column(String(15), nullable=False, index=True)  # Monday .. Saturday
+    period_number = Column(String(20), nullable=False)            # Period 1 .. Period 8
+    start_time = Column(String(10), nullable=False, default="08:30")
+    end_time = Column(String(10), nullable=False, default="09:15")
+    student_class = Column(String(10), nullable=False, index=True)
+    section = Column(String(5), nullable=False, index=True)
+    subject_name = Column(String(100), nullable=False)
+    teacher_id = Column(Integer, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False, index=True)
+    room_number = Column(String(30), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    teacher = relationship("User", back_populates="timetable_slots")
+    substitutions = relationship("SubstitutionRecord", back_populates="slot", cascade="all, delete-orphan")
+
+class SubstitutionRecord(Base):
+    """Assigned substitute teacher for a timetable slot on a specific date."""
+    __tablename__ = "substitution_records"
+    __table_args__ = (
+        UniqueConstraint("substitution_date", "slot_id", name="uq_substitution_date_slot"),
+    )
+
+    substitution_id = Column(Integer, primary_key=True, index=True)
+    substitution_date = Column(String(10), nullable=False, index=True)  # YYYY-MM-DD
+    slot_id = Column(Integer, ForeignKey("timetable_slots.slot_id", ondelete="CASCADE"), nullable=False, index=True)
+    absent_teacher_id = Column(Integer, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False)
+    substitute_teacher_id = Column(Integer, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False, index=True)
+    status = Column(String(20), default="ASSIGNED", nullable=False)  # ASSIGNED, COMPLETED, CANCELLED
+    match_score = Column(Float, default=0.0, nullable=False)
+    match_reason = Column(String(255), nullable=True)
+    assigned_by = Column(Integer, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    slot = relationship("TimetableSlot", back_populates="substitutions")
+    absent_teacher = relationship("User", foreign_keys=[absent_teacher_id])
+    substitute_teacher = relationship("User", foreign_keys=[substitute_teacher_id])
+    assigner = relationship("User", foreign_keys=[assigned_by])
 
 class AttendanceRecord(Base):
     """2-Stage Smart Attendance: PROVISIONAL -> Teacher Approved VERIFIED_PRESENT."""
@@ -148,6 +236,23 @@ class AttentionAlert(Base):
 
     student = relationship("Student", back_populates="attention_alerts")
     session = relationship("ClassSession", back_populates="attention_alerts")
+
+class ObjectDetectionAlert(Base):
+    """Logs AI-detected prohibited/predefined objects (e.g., mobile phones) in classroom zones."""
+    __tablename__ = "object_detection_alerts"
+
+    detection_id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("class_sessions.session_id", ondelete="CASCADE"), nullable=False, index=True)
+    object_label = Column(String(50), default="cell phone", nullable=False)
+    confidence = Column(Float, default=0.0, nullable=False)
+    quadrant_id = Column(String(10), nullable=True)  # Q1..Q4
+    seat_zone = Column(String(60), default="Classroom", nullable=False)
+    grid_cell_id = Column(Integer, nullable=True)  # 0..29
+    bbox_json = Column(Text, nullable=True)  # [x1, y1, x2, y2] metadata only, zero raw image stored
+    detected_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    teacher_acknowledged = Column(Boolean, default=False, nullable=False)
+
+    session = relationship("ClassSession", back_populates="object_alerts")
 
 class Questionnaire(Base):
     """Post-class LAN questionnaire authored by teacher."""

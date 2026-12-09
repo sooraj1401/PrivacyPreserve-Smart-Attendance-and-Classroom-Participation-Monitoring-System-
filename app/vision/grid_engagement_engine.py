@@ -26,6 +26,7 @@ import numpy as np
 from app.config import settings
 from app.vision.attention_tracker import estimate_head_pose_5pt
 from app.vision.face_recognizer import FaceRecognizer, align_face_5pt
+from app.vision.object_detector import ClassroomObjectDetector, classify_object_zone, get_shared_object_detector
 from app.vision.scrfd_detector import SCRFDDetector
 from app.database.connection import SessionLocal
 from app.database import crud
@@ -78,6 +79,7 @@ class ClassroomGridEngagementEngine:
         # Initialize vision detectors (with graceful fallback if ONNX files missing)
         self.detector: Optional[SCRFDDetector] = None
         self.recognizer: Optional[FaceRecognizer] = None
+        self.object_detector: Optional[ClassroomObjectDetector] = None
         self._init_vision_models()
 
         # Calibration state
@@ -99,6 +101,8 @@ class ClassroomGridEngagementEngine:
 
         # Recent alert event queue for UI feed
         self.recent_alerts: List[Dict[str, Any]] = []
+        self.recent_object_alerts: List[Dict[str, Any]] = []
+        self._last_object_alert_ts: Dict[str, float] = {}
 
         # Consecutive empty frame counter per cell
         self.cell_empty_frames = np.zeros(self.TOTAL_CELLS, dtype=np.int32)
@@ -119,6 +123,12 @@ class ClassroomGridEngagementEngine:
             except Exception as e:
                 print(f"[GridEngagementEngine] Notice: FaceRecognizer running in mock/fallback mode: {e}")
                 self.recognizer = None
+
+            try:
+                self.object_detector = get_shared_object_detector()
+            except Exception as e:
+                print(f"[GridEngagementEngine] Notice: ObjectDetector fallback: {e}")
+                self.object_detector = None
 
     def load_session_calibration(self, calibration_data: Dict[str, Any]):
         """Applies custom grid perspective weights and per-cell baseline yaw angles."""
@@ -432,7 +442,8 @@ class ClassroomGridEngagementEngine:
         session_id: int,
         student_class: str = "10",
         section: str = "A",
-        mock_quadrant_detections: Optional[Dict[str, List[Dict[str, Any]]]] = None
+        mock_quadrant_detections: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+        mock_object_detections: Optional[List[Dict[str, Any]]] = None
     ) -> Dict[str, Any]:
         """
         Executes the 5-Second 4-Quadrant Multithreaded Engagement Cycle:
@@ -456,9 +467,10 @@ class ClassroomGridEngagementEngine:
         # Step 1: Split into 4 quadrants
         quadrants_map = self.split_into_4_quadrants(work_frame)
 
-        # Step 2: Multithreaded traversal across all 4 quadrants concurrently
+        # Step 2: Multithreaded traversal across all 4 quadrants + concurrent object detection
         quadrant_results: Dict[str, Dict[str, Any]] = {}
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="QuadWorker") as executor:
+        raw_objects: List[Dict[str, Any]] = list(mock_object_detections) if mock_object_detections is not None else []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5, thread_name_prefix="QuadWorker") as executor:
             future_to_quad = {
                 executor.submit(
                     self._process_single_quadrant,
@@ -473,6 +485,10 @@ class ClassroomGridEngagementEngine:
                     mock_dets=mock_quadrant_detections.get(q_id) if mock_quadrant_detections else None
                 ): q_id for q_id, q_data in quadrants_map.items()
             }
+
+            obj_future = None
+            if mock_object_detections is None and self.object_detector is not None:
+                obj_future = executor.submit(self.object_detector.detect, work_frame)
 
             for future in concurrent.futures.as_completed(future_to_quad):
                 q_id = future_to_quad[future]
@@ -490,6 +506,13 @@ class ClassroomGridEngagementEngine:
                         "unengaged_students": [],
                         "bounds": quadrants_map[q_id]["bounds"]
                     }
+
+            if obj_future is not None:
+                try:
+                    raw_objects = obj_future.result()
+                except Exception as exc:
+                    print(f"[GridEngagementEngine] ObjectDetector thread error: {exc}")
+                    raw_objects = []
 
         # Step 3: Aggregate results from all 4 quadrants
         all_students: List[Dict[str, Any]] = []
@@ -562,6 +585,20 @@ class ClassroomGridEngagementEngine:
                     except Exception as e:
                         db.rollback()
 
+            # Step 4B: Classroom Object Detection (Mobile Phones) in RAM
+            detected_objects_payload, new_object_alerts = self._process_detected_objects(
+                db=db,
+                session_id=session_id,
+                raw_objects=raw_objects,
+                force_persist=(mock_object_detections is not None),
+            )
+
+            if detected_objects_payload and not not_engaged_students:
+                zones_str = ", ".join(sorted({o["seat_zone"] for o in detected_objects_payload}))
+                notification_title = f"Mobile Phone Detected ({len(detected_objects_payload)})"
+                notification_msg = f"AI object detector spotted visible mobile phone presence in {zones_str}."
+                notification_level = "CRITICAL"
+
         finally:
             db.close()
 
@@ -594,7 +631,7 @@ class ClassroomGridEngagementEngine:
             "engaged_count": len(engaged_students),
             "not_engaged_count": len(not_engaged_students),
             "notification": {
-                "has_alert": len(not_engaged_students) > 0,
+                "has_alert": len(not_engaged_students) > 0 or len(detected_objects_payload) > 0,
                 "title": notification_title,
                 "message": notification_msg,
                 "level": notification_level,
@@ -605,6 +642,12 @@ class ClassroomGridEngagementEngine:
             "not_engaged_students": not_engaged_students,
             "new_alerts": new_alerts,
             "recent_alerts": self.recent_alerts[:25],
+            "object_detector_ready": bool(self.object_detector and self.object_detector.model_loaded),
+            "object_detector_status": self.object_detector.status_message if self.object_detector else "Standby",
+            "object_detections": detected_objects_payload,
+            "new_object_alerts": new_object_alerts,
+            "recent_object_alerts": self.recent_object_alerts[:20],
+            "phone_detections_count": len(detected_objects_payload),
             "total_cells": self.TOTAL_CELLS,
             "occupied_cells_count": len(all_students),
             "attentive_count": len(engaged_students),
@@ -671,7 +714,8 @@ class ClassroomGridEngagementEngine:
         session_id: int,
         student_class: str = "10",
         section: str = "A",
-        mock_detections: Optional[List[Dict[str, Any]]] = None
+        mock_detections: Optional[List[Dict[str, Any]]] = None,
+        mock_object_detections: Optional[List[Dict[str, Any]]] = None
     ) -> Dict[str, Any]:
         """
         Processes frame through the 4-Quadrant Multithreaded Engine.
@@ -725,5 +769,117 @@ class ClassroomGridEngagementEngine:
             session_id=session_id,
             student_class=student_class,
             section=section,
-            mock_quadrant_detections=mock_quads
+            mock_quadrant_detections=mock_quads,
+            mock_object_detections=mock_object_detections
         )
+
+    def _process_detected_objects(
+        self,
+        db,
+        session_id: int,
+        raw_objects: List[Dict[str, Any]],
+        force_persist: bool = False,
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """Map detected objects to classroom zones and persist alerts with cooldown deduplication."""
+        detected_objects_payload: List[Dict[str, Any]] = []
+        new_object_alerts: List[Dict[str, Any]] = []
+        now_epoch = time.time()
+        cooldown = float(settings.OBJECT_ALERT_COOLDOWN_SEC)
+
+        for obj in raw_objects:
+            bbox = obj.get("bbox", [0.0, 0.0, 0.0, 0.0])
+            label = obj.get("label", "cell phone")
+            conf = float(obj.get("confidence", 0.0))
+            zone = classify_object_zone(bbox, 960, 540, self.map_point_to_cell)
+            now_str = datetime.now().strftime("%H:%M:%S")
+            q_key = f"{session_id}:{zone['quadrant_id']}:{label}"
+            last_ts = self._last_object_alert_ts.get(q_key, 0.0)
+            should_persist = force_persist or ((now_epoch - last_ts) >= cooldown)
+
+            det_id = None
+            if should_persist:
+                self._last_object_alert_ts[q_key] = now_epoch
+                try:
+                    saved_obj = crud.log_object_detection_alert(
+                        db=db,
+                        session_id=session_id,
+                        object_label=label,
+                        confidence=conf,
+                        quadrant_id=zone["quadrant_id"],
+                        seat_zone=zone["seat_zone"],
+                        grid_cell_id=zone["grid_cell_id"],
+                        bbox=bbox,
+                    )
+                    det_id = saved_obj.detection_id
+                except Exception:
+                    db.rollback()
+
+            obj_entry = {
+                "detection_id": det_id,
+                "label": label,
+                "confidence": round(conf, 3),
+                "bbox": [round(float(v), 1) for v in bbox],
+                "quadrant_id": zone["quadrant_id"],
+                "quadrant_label": zone["quadrant_label"],
+                "grid_cell_id": zone["grid_cell_id"],
+                "seat_zone": zone["seat_zone"],
+                "timestamp": now_str,
+                "teacher_acknowledged": False,
+            }
+            detected_objects_payload.append(obj_entry)
+            if should_persist:
+                new_object_alerts.append(obj_entry)
+                self.recent_object_alerts.insert(0, obj_entry)
+
+        if len(self.recent_object_alerts) > 50:
+            self.recent_object_alerts = self.recent_object_alerts[:50]
+
+        return detected_objects_payload, new_object_alerts
+
+    def scan_objects_only(self, frame_bgr: np.ndarray, session_id: int) -> Dict[str, Any]:
+        """
+        Fast lightweight mobile-phone detection pass (~35ms) for live 1-second webcam checks.
+        Purges frame RAM immediately after inference.
+        """
+        if frame_bgr is None or frame_bgr.size == 0:
+            return {
+                "session_id": session_id,
+                "object_detector_ready": bool(self.object_detector and self.object_detector.model_loaded),
+                "object_detections": [],
+                "new_object_alerts": [],
+                "recent_object_alerts": self.recent_object_alerts[:20],
+                "phone_detections_count": 0,
+            }
+
+        orig_h, orig_w = frame_bgr.shape[:2]
+        if orig_w != 960 or orig_h != 540:
+            work_frame = cv2.resize(frame_bgr, (960, 540))
+        else:
+            work_frame = frame_bgr
+
+        raw_objects = self.object_detector.detect(work_frame) if self.object_detector else []
+
+        if work_frame is not frame_bgr:
+            work_frame.fill(0)
+            del work_frame
+        frame_bgr.fill(0)
+
+        db = SessionLocal()
+        try:
+            detected_objects_payload, new_object_alerts = self._process_detected_objects(
+                db=db,
+                session_id=session_id,
+                raw_objects=raw_objects,
+                force_persist=False,
+            )
+        finally:
+            db.close()
+
+        return {
+            "session_id": session_id,
+            "object_detector_ready": bool(self.object_detector and self.object_detector.model_loaded),
+            "object_detections": detected_objects_payload,
+            "new_object_alerts": new_object_alerts,
+            "recent_object_alerts": self.recent_object_alerts[:20],
+            "phone_detections_count": len(detected_objects_payload),
+        }

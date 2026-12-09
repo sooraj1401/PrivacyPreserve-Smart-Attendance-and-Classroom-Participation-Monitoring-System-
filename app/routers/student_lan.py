@@ -22,6 +22,7 @@ from app.database.models import (
 )
 from app.auth.rbac import get_current_user, log_audit_event
 from app.database.shortage_engine import evaluate_student_shortage
+from app.services.participation_engine import get_student_participation_profile
 from app.vision.face_recognizer import align_face_5pt
 from app.routers.admin import detector, recognizer
 
@@ -212,6 +213,15 @@ def get_student_attendance(
             for r in records
         ]
     }
+
+
+@router.get("/my-participation")
+def get_my_participation(roll_no: str, db: Session = Depends(get_db)):
+    """Student self-service endpoint: personal attendance, quiz history, and participation score."""
+    profile = get_student_participation_profile(db, roll_no)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Student roll number not found.")
+    return profile
 
 @router.post("/mark-face-attendance")
 async def mark_face_attendance(

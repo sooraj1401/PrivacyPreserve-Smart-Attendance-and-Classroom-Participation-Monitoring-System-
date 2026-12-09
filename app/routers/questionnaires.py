@@ -7,13 +7,15 @@ import json
 import random
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+import numpy as np
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
 from app.database.models import User, ClassSession, Questionnaire, QuestionnaireResponse
 from app.auth.rbac import require_roles, log_audit_event
+from app.services.participation_engine import compute_academic_participation_summary
 
 router = APIRouter(prefix="/api/quiz", tags=["Post-Class LAN Questionnaires"])
 
@@ -146,3 +148,61 @@ def get_quiz_analytics(
             for r in responses
         ]
     }
+
+
+@router.get("/list")
+def list_questionnaires(
+    current_user: User = Depends(require_roles(["teacher", "admin"])),
+    db: Session = Depends(get_db),
+):
+    """List published post-class quizzes with PIN, response count, and average score."""
+    quizzes = db.query(Questionnaire).order_by(Questionnaire.quiz_id.desc()).limit(25).all()
+    items = []
+    for q in quizzes:
+        resps = db.query(QuestionnaireResponse).filter(QuestionnaireResponse.quiz_id == q.quiz_id).all()
+        avg_sc = round(sum(float(r.score_pct) for r in resps) / len(resps), 1) if resps else 0.0
+        try:
+            q_count = len(json.loads(q.questions_json))
+        except Exception:
+            q_count = 0
+        items.append({
+            "quiz_id": q.quiz_id,
+            "title": q.title,
+            "active_pin": q.active_pin,
+            "is_active": q.is_active,
+            "questions_count": q_count,
+            "submissions": len(resps),
+            "average_score_pct": avg_sc,
+            "published_at": q.published_at.isoformat() if q.published_at else None,
+        })
+    return {"quizzes": items}
+
+
+@router.post("/{quiz_id}/toggle")
+def toggle_questionnaire_status(
+    quiz_id: int,
+    current_user: User = Depends(require_roles(["teacher", "admin"])),
+    db: Session = Depends(get_db),
+):
+    """Activate or close a questionnaire."""
+    quiz = db.query(Questionnaire).filter(Questionnaire.quiz_id == quiz_id).first()
+    if not quiz:
+        raise HTTPException(status_code=404, detail="Questionnaire not found.")
+    quiz.is_active = not quiz.is_active
+    db.commit()
+    return {"status": "success", "quiz_id": quiz.quiz_id, "is_active": quiz.is_active}
+
+
+@router.get("/participation-summary")
+def get_academic_participation_summary(
+    student_class: Optional[str] = Query(None),
+    section: Optional[str] = Query(None),
+    current_user: User = Depends(require_roles(["teacher", "admin"])),
+    db: Session = Depends(get_db),
+):
+    """Return combined attendance, classroom attention, and quiz comprehension participation summary."""
+    return compute_academic_participation_summary(
+        db=db,
+        student_class=student_class,
+        section=section,
+    )

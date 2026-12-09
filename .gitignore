@@ -14,6 +14,7 @@ ENV/
 storage/*.log
 storage/*.db-shm
 storage/*.db-wal
+storage/ultralytics/
 
 # Scratch scripts
 scratch/
@@ -23,3 +24,4 @@ scratch/
 .idea/
 .DS_Store
 Thumbs.db
+

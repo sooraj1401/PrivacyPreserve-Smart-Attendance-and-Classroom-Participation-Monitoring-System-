@@ -2,8 +2,9 @@
 from app.database.connection import engine, SessionLocal, get_db, Base
 from app.database.models import (
     User, TeacherClassAssignment, Student, BiometricVectorMeta, ClassSession,
-    AttendanceRecord, DailyAttendance, AttentionAlert, Questionnaire,
-    QuestionnaireResponse, ShortageAlert, AuditEvent
+    AttendanceRecord, DailyAttendance, TeacherAttendance, TeacherSubjectSkill,
+    TimetableSlot, SubstitutionRecord, AttentionAlert, ObjectDetectionAlert,
+    Questionnaire, QuestionnaireResponse, ShortageAlert, AuditEvent
 )
 
 def init_db():
